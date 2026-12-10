@@ -32,6 +32,12 @@ const SOURCE_DESC_KEYS: Record<InstallationSource, I18nKey> = {
 
 type HeroTone = "blue" | "green" | "yellow" | "red";
 
+/// The shared downloader reports a user cancel as an ordinary error; callers that
+/// offer a cancel button must tell the two apart.
+function isCancellation(error: unknown) {
+  return /cancelled/i.test(toAppError(error).detail);
+}
+
 function formatBytes(value: number) {
   if (!value) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
@@ -50,7 +56,9 @@ export default function InstallationPage() {
   const [restored, setRestored] = useState(false);
   const [diagnosticPath, setDiagnosticPath] = useState<string | null>(null);
   const [checks, setChecks] = useState<InstallCheckReport | null>(null);
-  const [confirmAction, setConfirmAction] = useState<"restore" | "pristine" | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    "restore" | "pristine" | "restoreAll" | `uninstall:${string}` | null
+  >(null);
   const [releaseInfo, setReleaseInfo] = useState<UpstreamReleaseInfo | null>(null);
   const [upstreamState, setUpstreamState] = useState<UpstreamInstalledState | null>(null);
   const [progress, setProgress] = useState<UpstreamProgress | null>(null);
@@ -192,6 +200,13 @@ export default function InstallationPage() {
         await api.installComponent(csgoPath, "upstream");
         await refreshUpstream();
       } catch (error) {
+        // Cancelling is a user action, not a failure: the shared cancel flag makes
+        // the install reject with "Upstream download was cancelled". Swallow it and
+        // drop the frozen progress bar instead of raising the error modal.
+        if (isCancellation(error)) {
+          setProgress(null);
+          return;
+        }
         reportError(error);
       }
     });
@@ -212,6 +227,7 @@ export default function InstallationPage() {
 
   const uninstallComponent = async (componentId: string) => {
     if (!csgoPath || !!working) return;
+    setConfirmAction(null);
     await run("uninstall", async () => {
       try {
         await api.uninstallComponent(csgoPath, componentId);
@@ -225,6 +241,7 @@ export default function InstallationPage() {
 
   const restoreAll = async () => {
     if (!csgoPath || !!working) return;
+    setConfirmAction(null);
     await run("restoreAll", async () => {
       try {
         await api.restoreAllComponents(csgoPath);
@@ -234,6 +251,34 @@ export default function InstallationPage() {
         reportError(error);
       }
     });
+  };
+
+  // The confirm modal drives every destructive action through one dispatch, so the
+  // buttons only have to name the action they want confirmed.
+  const runConfirmedAction = () => {
+    const action = confirmAction;
+    if (!action) return;
+    if (action === "restore") { void restore(); return; }
+    if (action === "pristine") { void pristine(); return; }
+    if (action === "restoreAll") { void restoreAll(); return; }
+    void uninstallComponent(action.slice("uninstall:".length));
+  };
+
+  const confirmCopy = (action: NonNullable<typeof confirmAction>): { title: string; body: string; accept: string } => {
+    if (action === "pristine") {
+      return { title: t("install.pristine"), body: t("install.confirmPristine"), accept: t("install.pristine") };
+    }
+    if (action === "restore") {
+      return { title: t("install.restore"), body: t("install.confirmRestore"), accept: t("install.restore") };
+    }
+    if (action === "restoreAll") {
+      return { title: t("install.restoreAll"), body: t("install.confirmRestoreAll"), accept: t("install.restoreAll") };
+    }
+    const id = action.slice("uninstall:".length);
+    const label = id === "upstream" ? t("install.uninstallUpstream")
+      : id === "la_plugins" ? t("install.uninstallLa")
+        : t("install.uninstallInventory");
+    return { title: label, body: t("install.confirmUninstall"), accept: label };
   };
 
   const restore = async () => {
@@ -444,13 +489,13 @@ export default function InstallationPage() {
             <button className="is-primary" disabled={!csgoPath || !!working} onClick={installAll}>
               <Download size={17} />{working === "installAll" ? t("install.working") : t("install.installAll")}
             </button>
-            <button disabled={!csgoPath || !!working} onClick={() => uninstallComponent("upstream")}>
+            <button disabled={!csgoPath || !!working} onClick={() => setConfirmAction("uninstall:upstream")}>
               <Trash2 size={17} />{t("install.uninstallUpstream")}
             </button>
-            <button disabled={!csgoPath || !!working} onClick={() => uninstallComponent("la_plugins")}>
+            <button disabled={!csgoPath || !!working} onClick={() => setConfirmAction("uninstall:la_plugins")}>
               <Trash2 size={17} />{t("install.uninstallLa")}
             </button>
-            <button disabled={!csgoPath || !!working} onClick={() => uninstallComponent("inventory_simulator")}>
+            <button disabled={!csgoPath || !!working} onClick={() => setConfirmAction("uninstall:inventory_simulator")}>
               <Trash2 size={17} />{t("install.uninstallInventory")}
             </button>
           </div>
@@ -466,7 +511,7 @@ export default function InstallationPage() {
               <ArchiveRestore size={17} />{working === "restore" ? t("install.working") :
                 t(installation?.restore_baseline === "pre_migration" ? "install.restorePrevious" : "install.restore")}
             </button>
-            <button className="is-primary" disabled={!csgoPath || !!working} onClick={restoreAll}>
+            <button className="is-primary" disabled={!csgoPath || !!working} onClick={() => setConfirmAction("restoreAll")}>
               <Download size={17} />{working === "restoreAll" ? t("install.working") : t("install.restoreAll")}
             </button>
             <button className="is-danger"
@@ -524,8 +569,18 @@ export default function InstallationPage() {
           {t("install.openSteamVerify")}
         </button>
       )}
-      <Modal open={!!confirmAction} title={confirmAction === "pristine" ? t("install.pristine") : t("install.restore")} onClose={() => setConfirmAction(null)} footer={<><button className="install-confirm-cancel" onClick={() => setConfirmAction(null)}>{t("common.cancel")}</button><button className="install-confirm-accept" onClick={() => void (confirmAction === "pristine" ? pristine() : restore())}>{confirmAction === "pristine" ? t("install.pristine") : t("install.restore")}</button></>}>
-        <p className="install-confirm-copy">{confirmAction === "pristine" ? t("install.confirmPristine") : t("install.confirmRestore")}</p>
+      <Modal
+        open={!!confirmAction}
+        title={confirmAction ? confirmCopy(confirmAction).title : ""}
+        onClose={() => setConfirmAction(null)}
+        footer={<>
+          <button className="install-confirm-cancel" onClick={() => setConfirmAction(null)}>{t("common.cancel")}</button>
+          <button className="install-confirm-accept" onClick={runConfirmedAction}>
+            {confirmAction ? confirmCopy(confirmAction).accept : ""}
+          </button>
+        </>}
+      >
+        <p className="install-confirm-copy">{confirmAction ? confirmCopy(confirmAction).body : ""}</p>
       </Modal>
     </div>
   );

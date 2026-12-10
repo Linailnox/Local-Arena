@@ -980,6 +980,8 @@ export const EN = {
   "install.uninstallLa": "Uninstall Local Arena",
   "install.uninstallInventory": "Uninstall InventorySimulator",
   "install.restoreAll": "Restore all",
+  "install.confirmRestoreAll": "Uninstall every installed component in one pass? Cosmetic presets are preserved, but each component's files are removed",
+  "install.confirmUninstall": "Uninstall this component and remove its installed files? Cosmetic presets are preserved",
   "first.openWithoutInstall": "Open Panel",
   "update.panel": "Panel",
   "update.plugin": "Plugin",
