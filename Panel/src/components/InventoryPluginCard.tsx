@@ -51,6 +51,8 @@ export default function InventoryPluginCard({ csgoPath, onError, checkToken = 0,
   }, []);
 
   const check = async () => {
+    // Unreachable from the button (`busy` disables it), but a token-driven check can
+    // arrive mid-install: report back so the aggregate "check all" can still finish.
     if (!csgoPath || busy) { onCheckDone?.(); return; }
     setBusy("check");
     setError(null);
