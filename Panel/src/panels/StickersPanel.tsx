@@ -220,7 +220,12 @@ export default function StickersPanel({ browserPreviewState }: StickersPanelProp
     if (browserPreviewState || !csgoPath || !state || running) return;
     setSaving(true);
     try {
-      const panel = { ...state.panel, enabled: true, stickers_enabled: true, charms_enabled: true };
+      // Only enable the feature this editor actually edits. Turning on `enabled`,
+      // `stickers_enabled`, and `charms_enabled` together meant adding one sticker
+      // silently switched the whole cosmetics plugin on for every weapon.
+      const panel = mode === "charms"
+        ? { ...state.panel, charms_enabled: true }
+        : { ...state.panel, stickers_enabled: true };
       const next = await api.saveCosmeticsInventory(csgoPath, state.steam_id, state.inventory, panel);
       setState(next);
     } catch (error) { reportError(error); }
