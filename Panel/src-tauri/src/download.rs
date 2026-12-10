@@ -90,6 +90,22 @@ fn download_streaming(
         let _ = fs::remove_file(&part);
         offset = 0;
     }
+    if offset == expected_size {
+        // The process can die after the last chunk is flushed but before the
+        // verify/move below. The `.part` then already holds the whole payload,
+        // and resuming from it asks for `bytes=<size>-`, which GitHub answers
+        // with 416 — a failure that repeats on every retry. Finish the transfer
+        // here instead: a verified `.part` becomes the result, a bad one is
+        // dropped and re-downloaded.
+        if update_core::verify_component_file(&part, expected_size, expected_sha256).is_ok() {
+            atomic_fs::replace(&part, dest).map_err(|error| {
+                AppError::update(format!("Cannot move the downloaded update into place: {error}"))
+            })?;
+            return Ok(expected_size);
+        }
+        let _ = fs::remove_file(&part);
+        offset = 0;
+    }
 
     let mut request = client.get(url);
     if offset > 0 {
@@ -341,6 +357,40 @@ mod tests {
             "progress must report the finished transfer: {progress:?}"
         );
         drop(progress);
+        server.shutdown();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn complete_part_file_finishes_without_a_416_resume() {
+        // Killed after the last chunk was flushed but before the move: the `.part`
+        // already holds the whole payload. Resuming would ask for `bytes=<size>-`
+        // and GitHub answers 416, forever. The transfer must finish from disk.
+        let dir = temp_dir("complete-part");
+        let body = b"local-arena-complete-part-".repeat(4096);
+        let digest = sha256_hex(&body);
+        let dest = dir.join("payload.zip");
+        fs::write(part_path(&dest), &body).unwrap();
+        let mut server = TestServer::start(|stream, _request| {
+            // Any request at all is a bug: the file is already complete.
+            respond(stream, "416 Range Not Satisfiable", 0, b"")
+        });
+
+        let downloaded = download_streaming(
+            &test_client(),
+            &server.url("/asset.zip"),
+            body.len() as u64,
+            &digest,
+            &dest,
+            |_, _| {},
+            || false,
+        )
+        .unwrap();
+
+        assert_eq!(downloaded, body.len() as u64);
+        assert_eq!(fs::read(&dest).unwrap(), body);
+        assert!(!part_path(&dest).exists());
+        assert!(server.requests().is_empty(), "no network request expected: {:?}", server.requests());
         server.shutdown();
         let _ = fs::remove_dir_all(&dir);
     }
