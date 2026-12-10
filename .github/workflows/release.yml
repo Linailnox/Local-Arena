@@ -59,6 +59,27 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The tag decides the release version, but five files carry their own copy.
+      # A mismatch publishes silently: latest.json advertises the in-package
+      # version, so no client is ever offered the update.
+      - name: Verify every version literal matches
+        shell: bash
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          fail() { echo "::error::$1 is '$2', expected '$VERSION'"; exit 1; }
+          conf=$(jq -r .version Panel/src-tauri/tauri.conf.json)
+          [ "$conf" = "$VERSION" ] || fail Panel/src-tauri/tauri.conf.json "$conf"
+          pkg=$(jq -r .version Panel/package.json)
+          [ "$pkg" = "$VERSION" ] || fail Panel/package.json "$pkg"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Panel/src-tauri/Cargo.toml | head -1)
+          [ "$cargo" = "$VERSION" ] || fail Panel/src-tauri/Cargo.toml "$cargo"
+          ps=$(sed -n 's/.*ReleaseVersion = "\([^"]*\)".*/\1/p' scripts/package.ps1 | head -1)
+          [ "$ps" = "$VERSION" ] || fail scripts/package.ps1 "$ps"
+          mod=$(sed -n 's/.*ModuleVersion => "\([^"]*\)".*/\1/p' addons/counterstrikesharp/plugins/PlusMatchCoordinator/PlusMatchCoordinator.cs | head -1)
+          [ "$mod" = "$VERSION" ] || fail PlusMatchCoordinator.cs "$mod"
+          echo "All five version literals match $VERSION."
+
   panel:
     name: Panel bundle (${{ matrix.os }})
     needs: version
@@ -137,7 +158,6 @@ jobs:
         with:
           name: LocalArena-panel-${{ needs.version.outputs.version }}-${{ matrix.artifact }}
           path: Panel/src-tauri/target/release/bundle/**/*
-          archive: false
           if-no-files-found: error
 
   plugins:
@@ -212,7 +232,7 @@ jobs:
           gh release download "${{ needs.version.outputs.tag }}" --dir release --clobber
           cd release
           rm -f SHA256SUMS.txt
-          find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           gh release upload "${{ needs.version.outputs.tag }}" SHA256SUMS.txt --clobber
 
       - name: Checksums (workflow artifacts)
@@ -225,7 +245,9 @@ jobs:
         if: needs.version.outputs.is_tag != 'true' && inputs.upload_release != true
         run: |
           cd release
-          find . -type f ! -name SHA256SUMS.txt -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          # NUL-delimited: `Local Arena_1.5.0_amd64.AppImage` contains a space, and
+          # the default xargs split turned every checksum run into exit 123.
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
 
       - name: Upload checksums
         if: needs.version.outputs.is_tag != 'true' && inputs.upload_release != true
