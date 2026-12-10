@@ -141,8 +141,12 @@ export default function MatchPanel({ onOpenInstallation, onOpenLineup }: Props) 
     try {
       await api.finishActiveMatch(csgo, activeMatch.session_id);
     } catch (error) {
-      setBusy(false);
       reportError(error);
+    } finally {
+      // The success path has no follow-up event when CS2 is closed or the plugin
+      // is not running: `finish_active` only writes control.json and returns Ok,
+      // so without this the button would spin forever with no retry.
+      setBusy(false);
     }
   };
 
