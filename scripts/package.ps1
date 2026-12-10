@@ -181,7 +181,30 @@ if (Test-Path -LiteralPath $legacyRatingModel) {
 $staleProfiles = Join-Path $pluginPayload "addons/counterstrikesharp/plugins/PlusMatchCoordinator/profiles"
 if (Test-Path -LiteralPath $staleProfiles) { Remove-Item -LiteralPath $staleProfiles -Recurse -Force }
 
-$manifestEntries = foreach ($file in Get-ChildItem -LiteralPath $pluginPayload -File -Recurse) {
+# Release gate: the published zip must stay LA-only. Copy-Tree brings whatever the
+# build directory happens to hold, so a stray CopyLocalLockFileAssemblies (or a
+# hand-copied DLL) could otherwise ship an upstream runtime file marked
+# `ownership: plus`, and install_component would overwrite the upstream install
+# with it. Fail loudly instead of publishing it.
+$allowedPluginDirs = @("PlusMatchCoordinator", "TeamLineupInjector", "OfflineMatchTelemetry")
+$forbiddenPattern = 'BotHiderApi|BotHiderImpl|CounterStrikeSharp\.API|metamod|InventorySimulator|gameinfo\.gi|LocalArena\.exe'
+$bundleFiles = @(Get-ChildItem -LiteralPath $pluginPayload -File -Recurse)
+foreach ($file in $bundleFiles) {
+    $relative = [IO.Path]::GetRelativePath($pluginPayload, $file.FullName).Replace("\", "/")
+    if ($relative -match $forbiddenPattern) {
+        throw "Plugin bundle contains an upstream runtime file: $relative"
+    }
+    if ($relative -eq "plus-payload-manifest.json") { continue }
+    if ($relative -notlike "addons/counterstrikesharp/plugins/*") {
+        throw "Plugin bundle contains an entry outside the three plugin directories: $relative"
+    }
+    $pluginName = ($relative -split "/")[3]
+    if ($allowedPluginDirs -notcontains $pluginName) {
+        throw "Plugin bundle contains an unexpected plugin directory: $relative"
+    }
+}
+
+$manifestEntries = foreach ($file in $bundleFiles) {
     $relative = [IO.Path]::GetRelativePath($pluginPayload, $file.FullName).Replace("\", "/")
     [ordered]@{
         path = $relative
