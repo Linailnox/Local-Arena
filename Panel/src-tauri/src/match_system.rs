@@ -315,6 +315,7 @@ pub fn prepare(csgo: &Path, payload_root: &Path, input: PrepareMatchInput) -> Re
     if !matches!(input.difficulty.as_str(), "low" | "medium" | "high") { return Err(AppError::invalid("Difficulty must be low, medium, or high")); }
     if !matches!(input.player_side.as_str(), "random" | "ct" | "t") { return Err(AppError::invalid("Player side must be random, ct, or t")); }
     if !matches!(input.opponent_kind.as_str(), "featured_team" | "random") { return Err(AppError::invalid("Opponent kind must be featured_team or random")); }
+    recover_completed_active_session(csgo);
     if active_path(csgo).is_file() { return Err(AppError::new("E1702", "match", "A match request is already active")); }
 
     let id = session_id();
@@ -439,6 +440,26 @@ fn clear_active_session(csgo: &Path, session_id: &str) {
     let path = active_path(csgo);
     if read_json::<MatchRequest>(&path).ok().is_some_and(|request| request.session_id == session_id) {
         let _ = fs::remove_file(path);
+    }
+}
+
+/// Clears a `match-active.json` whose match already produced a result.
+///
+/// The marker is normally removed by the in-process watcher when `result.json`
+/// appears. A Panel that was closed mid-match never sees that event, and the
+/// marker then blocks every later match with E1702. `get_active_match` recovers
+/// it on startup, but only when the frontend asks; doing it here as well makes
+/// the guard self-healing no matter which entry point runs first.
+fn recover_completed_active_session(csgo: &Path) {
+    let path = active_path(csgo);
+    if !path.is_file() {
+        return;
+    }
+    let Ok(request) = read_json::<MatchRequest>(&path) else {
+        return;
+    };
+    if validated_request_paths(csgo, &request).is_ok_and(|(result_path, _)| result_path.is_file()) {
+        clear_active_session(csgo, &request.session_id);
     }
 }
 
@@ -801,6 +822,59 @@ mod tests {
         assert_eq!(marker.end_reason, "MAP_END");
         fs::write(&path, b"{\"schema_version\":1,\"match_id\":").unwrap();
         assert!(read_completion_marker(&csgo).is_none(), "a partially written marker must not be trusted");
+        fs::remove_dir_all(csgo).unwrap();
+    }
+
+    #[test]
+    fn completed_result_clears_a_stale_active_marker() {
+        let csgo = root("stale-active");
+        let session = "session-stale";
+        let session_root = match_root(&csgo).join(session);
+        fs::create_dir_all(&session_root).unwrap();
+        let request = MatchRequest {
+            schema_version: SCHEMA_VERSION,
+            session_id: session.into(),
+            created_at_unix: 1,
+            map_id: "de_mirage".into(),
+            player_side: "ct".into(),
+            difficulty: "medium".into(),
+            opponent_kind: "random".into(),
+            opponent_team_id: None,
+            opponent_name: "Random Opponents".into(),
+            record_demo: false,
+            identity_mode_player: true,
+            use_bot_info_names: true,
+            player_team: vec![],
+            opponent_team: vec![],
+            result_path: session_root.join("result.json").to_string_lossy().into_owned(),
+            demo_path: csgo
+                .join("demos")
+                .join("csbip")
+                .join(format!("{session}.dem"))
+                .to_string_lossy()
+                .into_owned(),
+        };
+        write_json(&active_path(&csgo), &request).unwrap();
+        write_json(&session_root.join("request.json"), &request).unwrap();
+
+        // Still running: the marker must survive.
+        recover_completed_active_session(&csgo);
+        assert!(active_path(&csgo).is_file(), "a live marker must not be cleared");
+
+        // Result present (the Panel died before its watcher saw it): clear it.
+        write_json(&session_root.join("result.json"), &MatchResult {
+            schema_version: SCHEMA_VERSION,
+            session_id: session.into(),
+            state: MatchState::Finished,
+            map_id: "de_mirage".into(),
+            started_at_unix: 1,
+            finished_at_unix: 2,
+            opponent_name: "Random Opponents".into(),
+            demo: DemoStatus { state: "disabled".into(), path: None, size_bytes: 0, error_code: None, detail: None },
+            interruption_reason: None,
+        }).unwrap();
+        recover_completed_active_session(&csgo);
+        assert!(!active_path(&csgo).exists(), "a completed marker must be cleared");
         fs::remove_dir_all(csgo).unwrap();
     }
 

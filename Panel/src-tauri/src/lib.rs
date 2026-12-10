@@ -1905,7 +1905,7 @@ fn get_active_match(csgo: String) -> Result<Option<MatchSession>> {
             !cs2_running() &&
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().saturating_sub(session.created_at_unix) >= 30
     }) {
-        let _ = match_system::interrupt_active(&root, "CS2_EXITED", "cs2_exited_before_match_completion", false)?;
+        let _ = match_system::interrupt_active(&root, "CS2_EXITED", "cs2_exited_before_match_completion", true)?;
         return match_system::active(&root);
     }
     Ok(active)
