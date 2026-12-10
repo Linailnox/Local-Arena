@@ -847,6 +847,129 @@ fn replace_cfg_command(path: &Path, command: &str, replacement: &str) -> Result<
     Ok(())
 }
 
+/// Replaces (or appends) one delimited managed block in a cfg.
+///
+/// The bot cfgs are user-editable, so a plain prefix match is not safe: the
+/// drop-knives feature writes `bind <key> ...`, and `starts_with("bind ")` would
+/// also swallow every bind the user wrote plus the timescale toggle's own
+/// `bind CAPSLOCK` line. A block carries its own markers, so removal is exact
+/// and the two features can never delete each other's lines.
+fn replace_managed_cfg_block(path: &Path, start: &str, end: &str, body: &[String]) -> Result<()> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        // A missing cfg has nothing to preserve; the caller decides whether that
+        // is an error (`cfg_files_present` gates the UI).
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(AppError::transaction_io(error)),
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == start {
+            skipping = true;
+            continue;
+        }
+        if skipping {
+            if trimmed == end {
+                skipping = false;
+            }
+            continue;
+        }
+        // A stale single-line value written by the pre-block implementation would
+        // otherwise sit beside the new block and win or lose depending on order.
+        lines.push(line.to_string());
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    lines.push(start.to_string());
+    lines.extend(body.iter().cloned());
+    lines.push(end.to_string());
+    fs::write(path, format!("{}\r\n", lines.join("\r\n")))?;
+    Ok(())
+}
+
+fn replace_managed_cfg_block_in_bot_cfgs(
+    csgo: &Path,
+    start: &str,
+    end: &str,
+    body: &[String],
+) -> Result<()> {
+    for canonical in cfg_paths(csgo) {
+        let path = mode_layout::active_or_disabled(&canonical).unwrap_or(canonical);
+        if !path.is_file() {
+            continue;
+        }
+        replace_managed_cfg_block(&path, start, end, body)?;
+    }
+    Ok(())
+}
+
+const MANAGED_DROP_KNIVES_START: &str = "// local-arena:drop-knives:start";
+const MANAGED_DROP_KNIVES_END: &str = "// local-arena:drop-knives:end";
+const MANAGED_TIMESCALE_START: &str = "// local-arena:timescale:start";
+const MANAGED_TIMESCALE_END: &str = "// local-arena:timescale:end";
+/// The exact single-line forms the pre-block Panel wrote. Matching the whole line
+/// (not a `bind CAPSLOCK` prefix) keeps a user's own CAPSLOCK bind out of the
+/// blast radius, and `subclass_create` only ever comes from the Panel.
+const LEGACY_MANAGED_LINES: &[&str] = &[
+    "bind CAPSLOCK \"toggle host_timescale 0.4 1.0\"",
+    "unbind CAPSLOCK",
+    "sv_infinite_ammo 2",
+    "sv_infinite_ammo 0",
+];
+
+/// Drops the bare single-line form the pre-block Panel wrote for the drop-knives
+/// and timescale features. Only lines *outside* a managed block are considered,
+/// so the block bodies (which are themselves `bind` lines) survive.
+fn strip_legacy_managed_bind_lines(csgo: &Path) {
+    for canonical in cfg_paths(csgo) {
+        let path = mode_layout::active_or_disabled(&canonical).unwrap_or(canonical);
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut kept: Vec<&str> = Vec::new();
+        let mut inside_block = false;
+        let mut changed = false;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed == MANAGED_DROP_KNIVES_START || trimmed == MANAGED_TIMESCALE_START {
+                inside_block = true;
+            } else if trimmed == MANAGED_DROP_KNIVES_END || trimmed == MANAGED_TIMESCALE_END {
+                inside_block = false;
+            } else if !inside_block
+                && (LEGACY_MANAGED_LINES.contains(&trimmed)
+                    || (trimmed.starts_with("bind ") && trimmed.contains("subclass_create")))
+            {
+                changed = true;
+                continue;
+            }
+            kept.push(line);
+        }
+        if changed {
+            let _ = fs::write(&path, format!("{}\r\n", kept.join("\r\n")));
+        }
+    }
+}
+
+fn validate_bind_key(value: &str) -> Result<()> {
+    // `\` is the default binding the Panel ships, so the backslash itself is
+    // allowed; the rejected characters are the ones that break out of the
+    // quoted command or split the line.
+    let valid = !value.is_empty()
+        && value.chars().count() <= 20
+        && value
+            .chars()
+            .all(|c| !c.is_control() && !c.is_whitespace() && !matches!(c, '"' | '\'' | ';'));
+    if !valid {
+        return Err(AppError::invalid(
+            "Invalid bind key: use a single key name without quotes, spaces, or semicolons",
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_config(app: AppHandle) -> Result<AppConfig> {
     read_config(&app)
@@ -2237,11 +2360,18 @@ fn get_team_lineup(app: AppHandle, csgo: String) -> Result<TeamLineupState> {
 #[tauri::command]
 fn set_timescale_toggle(app: AppHandle, csgo: String, enabled: bool) -> Result<bool> {
     let root = csgo_path(&csgo)?;
-    if enabled {
-        replace_managed_cfg_command(&root, "bind CAPSLOCK", "bind CAPSLOCK \"toggle host_timescale 0.4 1.0\"")?;
+    let body = if enabled {
+        vec!["bind CAPSLOCK \"toggle host_timescale 0.4 1.0\"".to_string()]
     } else {
-        replace_managed_cfg_command(&root, "bind CAPSLOCK", "unbind CAPSLOCK")?;
-    }
+        vec!["unbind CAPSLOCK".to_string()]
+    };
+    replace_managed_cfg_block_in_bot_cfgs(
+        &root,
+        MANAGED_TIMESCALE_START,
+        MANAGED_TIMESCALE_END,
+        &body,
+    )?;
+    strip_legacy_managed_bind_lines(&root);
     let mut config = read_config(&app)?;
     config.timescale_toggle_enabled = enabled;
     write_config(&app, &config)?;
@@ -2302,14 +2432,25 @@ fn set_drop_knives(
     bind_key: String,
     selected: Vec<u16>,
 ) -> Result<DropKnivesState> {
+    validate_bind_key(&bind_key)?;
     let root = csgo_path(&csgo)?;
     let commands = selected
         .iter()
         .map(|id| format!("subclass_create {id}"))
         .collect::<Vec<_>>()
         .join(";");
-    let line = format!("bind {bind_key} \"{commands}\"");
-    replace_managed_cfg_command(&root, "bind ", &line)?;
+    let body = if commands.is_empty() {
+        vec![format!("unbind {bind_key}")]
+    } else {
+        vec![format!("bind {bind_key} \"{commands}\"")]
+    };
+    replace_managed_cfg_block_in_bot_cfgs(
+        &root,
+        MANAGED_DROP_KNIVES_START,
+        MANAGED_DROP_KNIVES_END,
+        &body,
+    )?;
+    strip_legacy_managed_bind_lines(&root);
     let mut config = read_config(&app)?;
     config.drop_knife_bind = bind_key;
     config.drop_knife_subclasses = selected;
@@ -4511,6 +4652,87 @@ mod tests {
             );
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn managed_blocks_never_delete_a_users_own_binds() {
+        let root = test_root();
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        let path = cfg_paths(&root)[0].clone();
+        fs::write(
+            &path,
+            "bot_quota 5\r\nbind f \"noclip\"\r\nbind g \"sv_cheats 1\"\r\nmp_maxrounds 24\r\n",
+        )
+        .unwrap();
+
+        replace_managed_cfg_block(
+            &path,
+            MANAGED_DROP_KNIVES_START,
+            MANAGED_DROP_KNIVES_END,
+            &["bind \\ \"subclass_create 500\"".to_string()],
+        )
+        .unwrap();
+        // The timescale block is written second and must not touch the knives block.
+        replace_managed_cfg_block(
+            &path,
+            MANAGED_TIMESCALE_START,
+            MANAGED_TIMESCALE_END,
+            &["bind CAPSLOCK \"toggle host_timescale 0.4 1.0\"".to_string()],
+        )
+        .unwrap();
+        // Re-writing the knives block replaces it in place instead of appending.
+        replace_managed_cfg_block(
+            &path,
+            MANAGED_DROP_KNIVES_START,
+            MANAGED_DROP_KNIVES_END,
+            &["bind \\ \"subclass_create 502\"".to_string()],
+        )
+        .unwrap();
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("bind f \"noclip\""), "user bind f was deleted: {text}");
+        assert!(text.contains("bind g \"sv_cheats 1\""), "user bind g was deleted: {text}");
+        assert!(text.contains("subclass_create 502"), "knives block not updated: {text}");
+        assert!(!text.contains("subclass_create 500"), "stale knives block kept: {text}");
+        assert!(text.contains("bind CAPSLOCK"), "timescale block lost: {text}");
+        assert_eq!(text.matches(MANAGED_DROP_KNIVES_START).count(), 1);
+        assert_eq!(text.matches(MANAGED_TIMESCALE_START).count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_bind_lines_are_removed_without_touching_user_binds() {
+        let root = test_root();
+        fs::create_dir_all(root.join("cfg")).unwrap();
+        let path = cfg_paths(&root)[0].clone();
+        fs::write(
+            &path,
+            format!(
+                "bind f \"noclip\"\r\nbind c \"use weapon_knife\"\r\nbind \\ \"subclass_create 500\"\r\nbind CAPSLOCK \"toggle host_timescale 0.4 1.0\"\r\n{MANAGED_DROP_KNIVES_START}\r\nbind \\ \"subclass_create 500\"\r\n{MANAGED_DROP_KNIVES_END}\r\n"
+            ),
+        )
+        .unwrap();
+
+        strip_legacy_managed_bind_lines(&root);
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("bind f \"noclip\""), "user bind f was deleted: {text}");
+        assert_eq!(text.matches("subclass_create 500").count(), 1, "legacy knives line kept: {text}");
+        assert!(!text.contains("bind CAPSLOCK"), "legacy timescale line kept: {text}");
+        assert!(text.contains("bind c \"use weapon_knife\""), "user CAPSLOCK bind was deleted: {text}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bind_keys_that_escape_the_quoted_command_are_rejected() {
+        assert!(validate_bind_key("\\").is_ok());
+        assert!(validate_bind_key("f").is_ok());
+        assert!(validate_bind_key("KP_ENTER").is_ok());
+        assert!(validate_bind_key("\" ; quit ; bind x \"").is_err());
+        assert!(validate_bind_key("a b").is_err());
+        assert!(validate_bind_key("a;b").is_err());
+        assert!(validate_bind_key("").is_err());
+        assert!(validate_bind_key(&"k".repeat(21)).is_err());
     }
 
     #[test]
