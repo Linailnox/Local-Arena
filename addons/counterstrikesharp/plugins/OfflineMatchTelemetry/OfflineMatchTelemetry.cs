@@ -563,6 +563,12 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
     private void FlushCompletionMarker()
     {
         if (!_completionPending) return;
+        var path = Path.Combine(_dataDir, "last-completed.json");
+        // A fixed `.tmp` name turns one hard kill between the flush and the move
+        // into a permanent failure: `CreateNew` then throws on every later match
+        // and the Panel never opens the results view again. A unique name makes
+        // the leftover harmless, and the catch deletes its own temp file.
+        var temporary = path + $".tmp-{Environment.ProcessId}-{Guid.NewGuid():N}";
         try
         {
             var marker = new
@@ -574,8 +580,6 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
                 EndedAtUnix = _completedEndedAtUnix,
                 EndReason = _completedReason,
             };
-            var path = Path.Combine(_dataDir, "last-completed.json");
-            var temporary = path + ".tmp";
             var bytes = JsonSerializer.SerializeToUtf8Bytes(marker, MarkerJson);
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
@@ -587,6 +591,7 @@ public class OfflineMatchTelemetryPlugin : BasePlugin
         }
         catch (Exception ex)
         {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
             Logger.LogWarning(ex, "[OMT] Failed to publish the completion marker");
         }
     }
