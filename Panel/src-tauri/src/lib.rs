@@ -280,6 +280,10 @@ struct TeamLineupState {
     enemy_team_index: Option<String>,
     excluded_player: Option<String>,
     duel: bool,
+    /// Mirrors `DropKnivesState.cs2_running`: the store turns this into the
+    /// "restart CS2" pending light, so it must be the state at the moment of the
+    /// write, not the 2 s polling snapshot.
+    cs2_running: bool,
 }
 
 #[derive(Deserialize)]
@@ -2340,6 +2344,7 @@ fn set_team_lineup(app: AppHandle, csgo: String, input: TeamLineupInput) -> Resu
         enemy_team_index: config.team_lineup_enemy.clone(),
         excluded_player: config.team_lineup_excluded.clone(),
         duel: config.team_lineup_duel,
+        cs2_running: inspect_cs2_process(Some(&root)).running,
     })
 }
 
@@ -2347,13 +2352,13 @@ fn set_team_lineup(app: AppHandle, csgo: String, input: TeamLineupInput) -> Resu
 fn get_team_lineup(app: AppHandle, csgo: String) -> Result<TeamLineupState> {
     let root = csgo_path(&csgo)?;
     let config = read_config(&app)?;
-    let _ = root;
     Ok(TeamLineupState {
         enabled: config.team_lineup_enabled,
         friendly_team_index: config.team_lineup_friendly.clone(),
         enemy_team_index: config.team_lineup_enemy.clone(),
         excluded_player: config.team_lineup_excluded.clone(),
         duel: config.team_lineup_duel,
+        cs2_running: inspect_cs2_process(Some(&root)).running,
     })
 }
 

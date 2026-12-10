@@ -342,13 +342,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       try {
         const info = await api.setTeamLineup(csgo, input);
         setTeamLineup(info);
-        setTeamLineupPending(
-          info.enabled !== input.enabled
-          || info.friendly_team_index !== input.friendly_team_index
-          || info.enemy_team_index !== input.enemy_team_index
-          || info.excluded_player !== input.excluded_player
-          ? false : false
-        );
+        // The backend reports whether CS2 was running at write time; a running
+        // game keeps the old roster until the next launch, so the section shows
+        // its restart light exactly like the other apply* handlers.
+        setTeamLineupPending(info.cs2_running);
         return info;
       } catch (e) {
         reportError(e);

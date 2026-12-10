@@ -443,6 +443,7 @@ export type TeamLineupState = {
   enemy_team_index: string | null;
   excluded_player: string | null;
   duel: boolean;
+  cs2_running: boolean;
 };
 
 export type AppearanceStyle = "paper" | "clean" | "compact" | "immersive";
