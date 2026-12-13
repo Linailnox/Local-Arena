@@ -13,10 +13,23 @@ pub const MAX_ARCHIVE_ENTRIES: usize = 50_000;
 /// The release line uses three-part SemVer. Wrapping `semver::Version` keeps the
 /// pre-release ordering (`1.5.0-Preview.1 < 1.5.0`) and the existing call sites in
 /// `installer` — which compare payload package versions for downgrade guards — intact.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Equality follows precedence, not the derived `Version` equality: the four-part
+/// fold puts the legacy build number into build metadata, and SemVer says build
+/// metadata never takes part in precedence. Comparing it would make a legacy
+/// `1.5.0.0` read as newer than the real `1.5.0`.
+#[derive(Clone, Debug)]
 pub struct DisplayVersion {
     version: semver::Version,
 }
+
+impl PartialEq for DisplayVersion {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for DisplayVersion {}
 
 impl DisplayVersion {
     pub fn parse(value: &str) -> std::result::Result<Self, String> {
@@ -50,7 +63,12 @@ impl DisplayVersion {
 
 impl Ord for DisplayVersion {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.version.cmp(&other.version)
+        // SemVer says build metadata never takes part in precedence, but
+        // `Version`'s derived `Ord` compares it: a legacy `1.5.0.0` folded to
+        // `1.5.0+0` would read as newer than the real `1.5.0`. Comparing
+        // precedence keeps the fold meaningful only across the release line,
+        // which is what the legacy 4-part versions need.
+        self.version.cmp_precedence(&other.version)
     }
 }
 
@@ -240,6 +258,19 @@ mod tests {
             DisplayVersion::parse("1.4.3").unwrap()
                 > DisplayVersion::parse("1.4.3-Preview.2").unwrap()
         );
+    }
+
+    #[test]
+    fn legacy_four_part_versions_compare_by_precedence() {
+        // 1.4.3.3 folds to 1.4.3+3: same release as 1.4.3, not newer than it.
+        let folded = DisplayVersion::parse("1.4.3.3").unwrap();
+        let plain = DisplayVersion::parse("1.4.3").unwrap();
+        assert_eq!(folded, plain);
+        assert!(!(folded > plain), "build metadata must not win a comparison");
+        assert!(folded < DisplayVersion::parse("1.4.4").unwrap());
+        assert!(folded > DisplayVersion::parse("1.4.2").unwrap());
+        // 1.5.0.0 is the case that used to look newer than 1.5.0.
+        assert!(!(DisplayVersion::parse("1.5.0.0").unwrap() > DisplayVersion::parse("1.5.0").unwrap()));
     }
 
     #[test]
