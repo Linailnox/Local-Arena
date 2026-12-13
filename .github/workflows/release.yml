@@ -11,8 +11,10 @@ on:
         type: boolean
         default: false
 
+# Read-only by default: the jobs that install dependencies have no business
+# publishing anything. Only the three jobs that touch a Release are granted write.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -83,6 +85,8 @@ jobs:
   panel:
     name: Panel bundle (${{ matrix.os }})
     needs: version
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -170,7 +174,11 @@ jobs:
 
   plugins:
     name: Plugin bundle (${{ matrix.os }})
-    needs: [version, panel]
+    # Deliberately independent of `panel`: a failed AppImage must not stop the
+    # Windows plugin zip from being produced and uploaded.
+    needs: version
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -226,6 +234,8 @@ jobs:
     name: Checksums
     needs: [version, panel, plugins]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:

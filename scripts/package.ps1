@@ -1,3 +1,6 @@
+#Requires -Version 7.0
+# 7.0 is a floor, not a preference: `[IO.Path]::GetRelativePath` and the
+# constructor shapes used below are .NET Core APIs that PowerShell 5.1 cannot run.
 [CmdletBinding()]
 param(
     [string]$ReleaseVersion = "1.5.0",
@@ -127,13 +130,15 @@ if ($Linux) {
     Remove-Item -LiteralPath (Join-Path $omtPayloadDir "e_sqlite3.dll") -Force -ErrorAction SilentlyContinue
     $linuxSqliteCandidates = @(
         (Join-Path $repo "addons/counterstrikesharp/plugins/OfflineMatchTelemetry/bin/Release/net8.0/runtimes/linux-x64/native/libe_sqlite3.so")
-    ) + @(Get-ChildItem -Path (Join-Path $cache "nuget/packages") -Directory -Filter "sqlitepclraw.bundle_e_sqlite3*" -ErrorAction SilentlyContinue |
+    ) + @(Get-ChildItem -Path (Join-Path $cache "nuget/packages") -Directory -Filter "sqlitepclraw.lib.e_sqlite3*" -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName "runtimes/linux-x64/native/libe_sqlite3.so" }) +
-    @(Get-ChildItem -Path (Join-Path $HOME ".nuget/packages") -Directory -Filter "sqlitepclraw.bundle_e_sqlite3*" -ErrorAction SilentlyContinue |
+    @(Get-ChildItem -Path (Join-Path $HOME ".nuget/packages") -Directory -Filter "sqlitepclraw.lib.e_sqlite3*" -ErrorAction SilentlyContinue |
         ForEach-Object { Join-Path $_.FullName "runtimes/linux-x64/native/libe_sqlite3.so" })
     $linuxSqlite = $linuxSqliteCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $linuxSqlite) {
-        throw "linux-x64 libe_sqlite3.so was not found in any SQLitePCLRaw bundle package cache."
+        # The `runtimes/` payload lives in `sqlitepclraw.lib.e_sqlite3`, not in the
+        # `bundle_e_sqlite3` metapackage (which only ships `lib/`).
+        throw "linux-x64 libe_sqlite3.so was not found in any SQLitePCLRaw package cache."
     }
     Copy-Item -LiteralPath $linuxSqlite -Destination (Join-Path $omtPayloadDir "libe_sqlite3.so") -Force
 }

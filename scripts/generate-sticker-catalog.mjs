@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Resolve against this script, not the shell's CWD: running it from `Panel/`
+// used to write `Panel/Panel/src/data/...` and fail with ENOENT.
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const commit = "342d49698a77ca5d2da69c4ecd236358c866a364";
 const base = `https://raw.githubusercontent.com/ByMykel/CSGO-API/${commit}/public/api`;
@@ -102,9 +107,9 @@ const source = {
 };
 
 await Promise.all([
-  writeFile(resolve("Panel/src/data/stickerCatalog.json"), panelBytes),
-  writeFile(resolve("Panel/src/data/stickerWeaponIds.json"), weaponIdsBytes),
-  writeFile(resolve("Panel/src/data/stickerCatalog.source.json"), `${JSON.stringify(source, null, 2)}\n`, "utf8"),
+  writeFile(resolve(repoRoot, "Panel/src/data/stickerCatalog.json"), panelBytes),
+  writeFile(resolve(repoRoot, "Panel/src/data/stickerWeaponIds.json"), weaponIdsBytes),
+  writeFile(resolve(repoRoot, "Panel/src/data/stickerCatalog.source.json"), `${JSON.stringify(source, null, 2)}\n`, "utf8"),
 ]);
 
 console.log(`Generated ${catalog.length} stickers from ${commit}.`);

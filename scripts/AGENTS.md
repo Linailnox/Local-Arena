@@ -16,17 +16,16 @@ Pipeline map — which script does what:
 | Panel TS logic invariants | `test-sticker-editor.mjs`, `test-install-gate.mjs` | wired from `Panel/package.json`; also run by the release workflow |
 | Update-payload authenticity | Tauri updater key + `release_source.rs` | Panel bundles are signed by `tauri-action` and verified by `tauri-plugin-updater`; plugin archives use the GitHub asset digest |
 | Cosmetics preset migration | `migrate-cosmetics-to-inventory.ps1` | manual only — Panel must not call it |
-| Data regeneration | `generate-*.mjs` | sticker catalog works; placements generator BROKEN (see ANTI-PATTERNS) |
+| Data regeneration | `generate-sticker-catalog.mjs` | the only generator left; resolves outputs against the repo root, not the shell's CWD |
 
 ## CONVENTIONS
 - `package.ps1` throws on the first failure; it has no workspace-gate step anymore.
 - Version duplication — bump together: `package.ps1:5` `$ReleaseVersion` and the `release.yml` tag filter; format is SemVer `^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$`. The workflow does not rewrite versions; update the files before tagging.
 - `package.ps1` uses the system `dotnet` from PATH and fails clearly when it is missing; there is no local build config file or `-DotNet` override.
-- Generators pin upstream commits as literals (ByMykel `342d496`, SteamTracking `88d5684`, cosmetic API `c3953df`) and emit sha256 into `stickerCatalog.source.json`; no script gate verifies them anymore.
+- The sticker generator pins upstream commits as literals (ByMykel `342d496`, SteamTracking `88d5684`) and emits sha256 into `stickerCatalog.source.json`; `test-sticker-editor.mjs` re-checks those digests.
 
 ## ANTI-PATTERNS
 - `package.ps1` builds and zips only the plugin payload; it never runs cargo or touches the Panel. Panel bundles belong to `tauri-action`.
-- `generate-player-cosmetic-placements.mjs` re-run throws ENOENT — its inputs under `plugins/BotRandomizer/` are deleted (0 tracked files). Don't regenerate without new inputs.
 - The plugin bundle must stay LA-only (three plugins + plus manifest); no upstream runtime, `gameinfo.gi`, `backup/`, or Panel executable.
 - Never strip the OpenRating holdout assertion in `package.ps1` (release_gate.passed, dataset_sha256, holdout MAE/spearman bounds, 7 finite weights).
 - Never pipe a build through `tail` — it swallows exit codes.

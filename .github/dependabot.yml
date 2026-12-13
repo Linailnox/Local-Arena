@@ -8,3 +8,13 @@ updates:
       interval: "cron"
       cronjob: "0 0 * * *"
       timezone: "Asia/Singapore"
+  # The two real supply-chain surfaces: the Panel's JS dependencies and the
+  # Rust backend's crate graph.
+  - package-ecosystem: "npm"
+    directory: "/Panel"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/Panel/src-tauri"
+    schedule:
+      interval: "weekly"

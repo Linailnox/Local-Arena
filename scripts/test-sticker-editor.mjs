@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import ts from "../Panel/node_modules/typescript/lib/typescript.js";
 
@@ -79,4 +80,23 @@ assert.equal(charms.filter((entry) => entry.image).length, 78);
 assert.ok([...agents, ...charms].filter((entry) => entry.image).every((entry) =>
   entry.image.startsWith("https://community.akamai.steamstatic.com/economy/image/")));
 
-console.log("Cosmetic editor release gate, catalog, inventory images, slot, bounds, charm, agent, and shared-link tests passed.");
+// The generated catalogs are pinned by digest in the source document. Nothing
+// re-derives them in CI, so without this check a hand edit to a localized sticker
+// name would ship straight into the binary (`include_str!`).
+const stickerSource = JSON.parse(
+  await readFile(new URL("../Panel/src/data/stickerCatalog.source.json", import.meta.url), "utf8"),
+);
+const digestOf = async (name) =>
+  createHash("sha256")
+    .update(await readFile(new URL(`../Panel/src/data/${name}`, import.meta.url)))
+    .digest("hex");
+const pinnedDigests = new Map([
+  ["stickerCatalog.json", stickerSource.outputs.panel_sha256],
+  ["stickerWeaponIds.json", stickerSource.outputs.weapon_ids_sha256],
+]);
+for (const [file, expected] of pinnedDigests) {
+  assert.ok(typeof expected === "string" && /^[0-9a-f]{64}$/.test(expected), `${file} has no pinned digest`);
+  assert.equal(await digestOf(file), expected, `${file} no longer matches stickerCatalog.source.json`);
+}
+
+console.log("Cosmetic editor release gate, catalog, inventory images, slot, bounds, charm, agent, shared-link, and catalog-digest tests passed.");
