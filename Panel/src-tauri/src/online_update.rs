@@ -649,7 +649,50 @@ pub fn cleanup_cache(active_version: Option<&str>) -> Result<usize> {
             removed += 1;
         }
     }
+    // Each upstream staging tree is ~178 MB. Keep the release the cache selector
+    // would stage next (plus the newest as a fallback) and drop the rest, which
+    // otherwise accumulate one full tree per upstream version ever seen.
+    let keep_tag = crate::upstream_package::select_cached_upstream()
+        .ok()
+        .flatten()
+        .map(|(tag, _)| tag);
+    removed += prune_tagged_directories(&root.join("upstream-only"), keep_tag.as_deref());
     Ok(removed)
+}
+
+/// Removes all but one tagged directory, preferring `keep` and falling back to the
+/// most recently modified one.
+fn prune_tagged_directories(root: &Path, keep: Option<&str>) -> usize {
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut versions: Vec<(std::time::SystemTime, String, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| {
+            (
+                entry
+                    .metadata()
+                    .and_then(|value| value.modified())
+                    .unwrap_or(UNIX_EPOCH),
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+        .collect();
+    versions.sort_by_key(|value| std::cmp::Reverse(value.0));
+    let survivor = versions
+        .iter()
+        .find(|value| keep == Some(value.1.as_str()))
+        .or_else(|| versions.first())
+        .map(|value| value.2.clone());
+    let mut removed = 0;
+    for (_, _, path) in versions {
+        if Some(&path) != survivor.as_ref() && fs::remove_dir_all(path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 #[cfg(test)]
