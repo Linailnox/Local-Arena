@@ -2002,6 +2002,15 @@ mod tests {
     fn fresh_upstream_cache_directory_is_empty_not_an_error() {
         // A machine that never downloaded the upstream package must read an
         // empty cache (E1301 gate) instead of failing with ENOENT (E1401).
+        // Point the state root at an empty fixture: the real one on a developer
+        // machine has cached releases, and the env var is process-global.
+        let _guard = app_storage::TEST_STATE_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let empty = task2_root("fresh-cache");
+        unsafe {
+            std::env::set_var("CS2BI_STATE_ROOT", &empty);
+        }
         let root = upstream_root().expect("upstream_root should create its directory");
         assert!(root.is_dir());
         assert!(cache_entries().expect("a missing cache dir must read as empty").is_empty());
@@ -2010,6 +2019,10 @@ mod tests {
                 .expect("select must not error on a fresh cache")
                 .is_none()
         );
+        unsafe {
+            std::env::remove_var("CS2BI_STATE_ROOT");
+        }
+        let _ = fs::remove_dir_all(&empty);
     }
 
     #[test]

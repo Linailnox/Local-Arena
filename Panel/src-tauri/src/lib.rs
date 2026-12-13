@@ -4266,6 +4266,9 @@ mod tests {
         assert_eq!(demo_playback_argument(&root, &demo), "demos/csbip/session.dem");
     }
 
+    /// Windows-only: `\\?\` prefixes and backslash separators do not exist in a
+    /// Linux `Path`, so this assertion cannot hold there.
+    #[cfg(windows)]
     #[test]
     fn demo_playback_removes_the_windows_verbatim_prefix_before_relativizing() {
         let root = PathBuf::from(r"C:\Games\Counter-Strike Global Offensive\game\csgo");

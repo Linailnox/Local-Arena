@@ -522,8 +522,20 @@ fn try_transaction_lock(target: &Path) -> Result<Option<TransactionLock>> {
     }
 }
 
+/// Joins a manifest path (`/`-separated, platform-independent) onto a base.
+///
+/// The old `target.join(raw.replace('/', "\\"))` only produced a real path on
+/// Windows: on Linux it makes one file name containing backslashes, so every
+/// lookup silently missed. Manifests, journals and restore roots all carry `/`,
+/// so the segments are joined one by one instead.
+fn join_relative(base: &Path, raw: &str) -> PathBuf {
+    raw.split('/')
+        .filter(|segment| !segment.is_empty())
+        .fold(base.to_path_buf(), |path, segment| path.join(segment))
+}
+
 fn managed_path(target: &Path, raw: &str) -> Option<PathBuf> {
-    let canonical = target.join(raw.replace('/', "\\"));
+    let canonical = join_relative(target, raw);
     mode_layout::active_or_disabled(&canonical)
 }
 
@@ -2143,8 +2155,8 @@ pub fn restore_pristine(
     }
     for raw in SUITE_OWNED_ROOTS {
         collect_tree_files(
-            &target.join(raw.replace('/', "\\")),
-            target,
+            &join_relative(&target, raw),
+            &target,
             &mut candidates,
         )?;
     }
@@ -2215,7 +2227,7 @@ pub fn restore_pristine(
     let _ = fs::remove_dir_all(&transaction_root);
     fs::remove_file(&journal_path).map_err(AppError::transaction_io)?;
     for raw in SUITE_OWNED_ROOTS.iter().rev() {
-        let _ = remove_empty_tree(&target.join(raw.replace('/', "\\")));
+        let _ = remove_empty_tree(&join_relative(&target, raw));
     }
 
     Ok(RestoreResult {
@@ -2340,7 +2352,7 @@ mod tests {
     }
 
     fn add_payload_file(payload: &Path, raw: &str, bytes: &[u8]) {
-        let path = payload.join(raw.replace('/', "\\"));
+        let path = join_relative(&payload, raw);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         let mut manifest = read_manifest_document(payload).unwrap();
@@ -2356,7 +2368,7 @@ mod tests {
     }
 
     fn marker(target: &Path, raw: &str) {
-        let path = target.join(raw.replace('/', "\\"));
+        let path = join_relative(&target, raw);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"marker").unwrap();
     }
@@ -2522,9 +2534,9 @@ mod tests {
         add_payload_file(&new_payload, SUPERSEDED_PAYLOAD_PATHS[0].1, b"open-model");
         install(&new_payload, &state, &target, false).unwrap();
 
-        assert!(!target.join(SUPERSEDED_PAYLOAD_PATHS[0].0.replace('/', "\\")).exists());
+        assert!(!join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].0).exists());
         assert_eq!(
-            fs::read(target.join(SUPERSEDED_PAYLOAD_PATHS[0].1.replace('/', "\\"))).unwrap(),
+            fs::read(join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].1)).unwrap(),
             b"open-model"
         );
         let record = read_record(&installation_dir(&state, &target)).unwrap();
@@ -2540,7 +2552,7 @@ mod tests {
         let target = base.join("target");
         let state = base.join("state");
         fixture(&old_payload, &target);
-        let old_model = target.join(SUPERSEDED_PAYLOAD_PATHS[0].0.replace('/', "\\"));
+        let old_model = join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].0);
         fs::create_dir_all(old_model.parent().unwrap()).unwrap();
         fs::write(&old_model, b"pre-plus-model").unwrap();
         add_payload_file(&old_payload, SUPERSEDED_PAYLOAD_PATHS[0].0, b"old-model");
@@ -2551,7 +2563,7 @@ mod tests {
         install(&new_payload, &state, &target, false).unwrap();
 
         assert_eq!(fs::read(&old_model).unwrap(), b"pre-plus-model");
-        assert!(target.join(SUPERSEDED_PAYLOAD_PATHS[0].1.replace('/', "\\")).is_file());
+        assert!(join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].1).is_file());
         let record = read_record(&installation_dir(&state, &target)).unwrap();
         assert!(!record.entries.iter().any(|entry| entry.path == SUPERSEDED_PAYLOAD_PATHS[0].0));
         fs::remove_dir_all(base).unwrap();
@@ -2564,7 +2576,7 @@ mod tests {
         let target = base.join("target");
         let state = base.join("state");
         fixture(&payload, &target);
-        let old_model = target.join(SUPERSEDED_PAYLOAD_PATHS[0].0.replace('/', "\\"));
+        let old_model = join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].0);
         fs::create_dir_all(old_model.parent().unwrap()).unwrap();
         fs::write(&old_model, b"untracked-model").unwrap();
         add_payload_file(&payload, SUPERSEDED_PAYLOAD_PATHS[0].1, b"open-model");
@@ -2572,7 +2584,7 @@ mod tests {
         install(&payload, &state, &target, false).unwrap();
 
         assert_eq!(fs::read(old_model).unwrap(), b"untracked-model");
-        assert!(target.join(SUPERSEDED_PAYLOAD_PATHS[0].1.replace('/', "\\")).is_file());
+        assert!(join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].1).is_file());
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -2586,7 +2598,7 @@ mod tests {
         fixture(&old_payload, &target);
         add_payload_file(&old_payload, SUPERSEDED_PAYLOAD_PATHS[0].0, b"old-model");
         install(&old_payload, &state, &target, false).unwrap();
-        let old_model = target.join(SUPERSEDED_PAYLOAD_PATHS[0].0.replace('/', "\\"));
+        let old_model = join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].0);
         fs::write(&old_model, b"user-modified-model").unwrap();
 
         fixture(&new_payload, &base.join("new-fixture-target"));
@@ -2594,7 +2606,7 @@ mod tests {
         install(&new_payload, &state, &target, false).unwrap();
 
         assert_eq!(fs::read(old_model).unwrap(), b"user-modified-model");
-        assert!(target.join(SUPERSEDED_PAYLOAD_PATHS[0].1.replace('/', "\\")).is_file());
+        assert!(join_relative(&target, SUPERSEDED_PAYLOAD_PATHS[0].1).is_file());
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -2605,7 +2617,7 @@ mod tests {
         let target = base.join("target");
         let state = base.join("state");
         cosmetics_fixture(&payload, &target);
-        let existing = target.join(PLUS_MARKERS[1].replace('/', "\\"));
+        let existing = join_relative(&target, PLUS_MARKERS[1]);
         fs::create_dir_all(existing.parent().unwrap()).unwrap();
         fs::write(&existing, b"legacy-player-knives").unwrap();
 
@@ -2635,11 +2647,18 @@ mod tests {
 
         let result = restore_pristine(&payload, &state, &target).unwrap();
 
-        assert!(result.removed_files >= 3);
+        // The fixture installs exactly two suite-owned files — `cfg/test.cfg` and
+        // the cosmetics inventory — so two removals is the complete answer, not a
+        // floor. (The old `>= 3` counted a file this fixture never created.)
+        assert_eq!(result.removed_files, 2);
         assert_eq!(result.result_kind, "pristine");
         assert!(!target.join("cfg/test.cfg").exists());
         assert!(!cosmetics.exists());
         assert_eq!(fs::read(&third_party).unwrap(), b"third-party");
+        assert!(
+            target.join("cfg/foreign.cfg").is_file(),
+            "a user's own cfg must survive a pristine restore"
+        );
         let presets = PathBuf::from(result.presets_backup.unwrap());
         assert_eq!(
             fs::read(presets.join("inventories.json")).unwrap(),

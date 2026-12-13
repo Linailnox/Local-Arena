@@ -133,6 +133,14 @@ jobs:
           bun run test:stickers
           bun run test:install-gate
 
+      # The suites only run on Linux: the Windows-only path tests are gated, and
+      # this leg has the system libraries cargo already needs.
+      - name: Rust gates
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo test --manifest-path Panel/src-tauri/Cargo.toml --lib
+          cargo test --manifest-path Panel/src-tauri/core-tests/Cargo.toml
+
       # One step for every trigger: tag pushes always publish, manual runs
       # publish only when upload_release is checked. An empty tagName makes
       # tauri-action build and sign without touching a Release.

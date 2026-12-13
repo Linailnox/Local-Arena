@@ -82,6 +82,9 @@ mod tests {
         assert!(!is_cs2_process_name(OsStr::new("steam")));
     }
 
+    /// Windows-only: on Linux `\` is an ordinary file-name character and there is
+    /// no drive-letter or case-insensitive matching to pin down.
+    #[cfg(windows)]
     #[test]
     fn compares_process_to_selected_installation() {
         let csgo = Path::new(
