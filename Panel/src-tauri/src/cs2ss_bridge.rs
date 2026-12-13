@@ -14,9 +14,25 @@ fn cs2ss_config_path(csgo: &str) -> PathBuf {
     cs2ss_root(csgo).join("config.json")
 }
 
+/// Opens the telemetry database for reading.
+///
+/// Every query in this module is a read; only the two delete commands write, and
+/// they go through [`open_db_write`]. Opening read-write without needing it could
+/// take a write lock on the same WAL database the plugin writes while a match runs.
 fn open_db(csgo: &str) -> Result<rusqlite::Connection> {
-    let root = cs2ss_root(csgo);
-    std::fs::create_dir_all(&root).ok();
+    let path = cs2ss_db_path(csgo);
+    if !path.exists() {
+        return Err(AppError::invalid(format!(
+            "暂无本地统计数据 ({}). 请检查 Local Arena 安装状态，并在完成一场比赛后重试。",
+            path.display()
+        )));
+    }
+    rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| AppError::invalid(format!("Cannot open CS2SS database: {e}")))
+}
+
+/// Opens the telemetry database for the two delete commands.
+fn open_db_write(csgo: &str) -> Result<rusqlite::Connection> {
     let path = cs2ss_db_path(csgo);
     if !path.exists() {
         return Err(AppError::invalid(format!(
@@ -1439,7 +1455,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         let match_id = insert_completed_match(&conn);
         // The plugin's stored counters dropped every opponent win and double counted
         // one own win; the round rows still hold the real 2:1 result.
@@ -1470,7 +1486,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         let match_id = insert_completed_match(&conn);
         // Round 0: Player1 starts on CT (lineup A), Bot1 on T (lineup B); CT wins.
         let round_id = insert_round(&conn, match_id, 0, "CT");
@@ -1494,7 +1510,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         let match_id = insert_completed_match(&conn);
         insert_player(&conn, match_id, "76561198000000001", "Player1");
         // The stored counters claim a 0:2 loss; the round rows hold a 2:0 win for lineup A,
@@ -1538,7 +1554,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         let match_id = insert_completed_match(&conn);
         conn.execute(
             "UPDATE matches SET team_a_score = 13, team_b_score = 11 WHERE match_id = ?1",
@@ -1558,7 +1574,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         conn.execute(
             "INSERT INTO matches (map, started_at, status, rounds_played, ct_score, t_score, mode_family, ruleset, game_type, game_mode) VALUES ('de_inferno', '2025-02-01T00:00:00Z', 'in_progress', 0, 0, 0, 'competitive', 'round_based', 0, 1)",
             [],
@@ -1576,7 +1592,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         let match_id = insert_completed_match(&conn);
         insert_player(&conn, match_id, "76561198000000001", "Player1");
 
@@ -1595,7 +1611,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         conn.execute(
             "INSERT INTO matches (map, started_at, ended_at, status, rounds_played, ct_score, t_score, mode_family, ruleset, game_type, game_mode, duration_seconds) VALUES ('de_nuke', '2025-03-01T00:00:00Z', '2025-03-01T00:30:00Z', 'completed', 30, 16, 14, 'competitive', 'round_based', 0, 1, 2000)",
             [],
@@ -1615,7 +1631,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         conn.execute(
             "INSERT INTO matches (map, started_at, status, rounds_played, ct_score, t_score, mode_family, ruleset, game_type, game_mode) VALUES ('de_ancient', '2025-04-01T00:00:00Z', 'abandoned', 0, 0, 0, 'competitive', 'round_based', 0, 1)",
             [],
@@ -1633,7 +1649,7 @@ mod tests {
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
 
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         conn.execute(
             "INSERT INTO matches (map, started_at, status, rounds_played, ct_score, t_score, mode_family, ruleset, game_type, game_mode) VALUES ('de_mirage', '2025-05-01T00:00:00Z', 'in_progress', 0, 0, 0, 'competitive', 'round_based', 0, 1)",
             [],
@@ -1654,7 +1670,7 @@ mod tests {
         let root = test_root();
         setup_test_db(&root);
         let csgo = root.to_str().unwrap().to_string();
-        let conn = open_db(&csgo).unwrap();
+        let conn = open_db_write(&csgo).unwrap();
         conn.execute(
             "INSERT INTO matches (map, started_at, ended_at, status, rounds_played, ct_score, t_score, mode_family, ruleset, game_type, game_mode, duration_seconds)
              VALUES ('de_dust2', '2025-06-01T00:00:00Z', '2025-06-01T00:10:00Z', 'completed', 0, 0, 0, 'deathmatch', 'ffa', 1, 2, 600)",
@@ -1746,7 +1762,10 @@ pub fn delete_cs2ss_matches(csgo: String, match_ids: Vec<i64>) -> Result<usize> 
     if match_ids.is_empty() {
         return Err(AppError::invalid("No match IDs provided for deletion"));
     }
-    let conn = open_db(&csgo)?;
+    // The plugin writes this database while a match is in progress; deleting rows
+    // mid-match either loses the write or makes the transaction wait it out.
+    crate::ensure_target_not_running(std::path::Path::new(&csgo))?;
+    let conn = open_db_write(&csgo)?;
 
     let placeholders: Vec<String> = match_ids.iter().enumerate()
         .map(|(i, _)| format!("?{}", i + 1))
@@ -1794,7 +1813,8 @@ pub fn delete_cs2ss_matches(csgo: String, match_ids: Vec<i64>) -> Result<usize> 
 /// Returns (removed_from_match_players, removed_from_round_players).
 #[tauri::command]
 pub fn prune_cs2ss_bot_players(csgo: String, match_id: i64) -> Result<(usize, usize)> {
-    let conn = open_db(&csgo)?;
+    crate::ensure_target_not_running(std::path::Path::new(&csgo))?;
+    let conn = open_db_write(&csgo)?;
     let tx = conn.unchecked_transaction()
         .map_err(|e| AppError::invalid(format!("Cannot begin transaction: {e}")))?;
 
