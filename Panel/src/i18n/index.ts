@@ -17,7 +17,8 @@ export function translate(lang: string | null, key: I18nKey, params?: TParams): 
   let s: string = (dict && dict[key]) ?? EN[key] ?? key;
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      s = s.replace(`{${k}}`, String(v));
+      // `replaceAll`: a key that mentions the same placeholder twice must fill both.
+      s = s.replaceAll(`{${k}}`, String(v));
     }
   }
   return removeTerminalFullStop(s);

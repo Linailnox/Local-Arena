@@ -10,7 +10,10 @@ import { openExternalPath, writeClipboard } from "../lib/platform";
 import "./ErrorModal.css";
 
 const KNOWN_CATS = ["path", "permission", "steam", "parse", "io", "config", "internal",
-  "filesystem", "validation", "directory", "process", "payload", "installation", "launch", "update"];
+  "filesystem", "validation", "directory", "process", "payload", "installation", "launch", "update",
+  // `match_system` reports E1701/E1702 under "match"; without this the modal fell
+  // back to the raw English detail instead of the localized sentence.
+  "match"];
 
 // Error categories that have a matching troubleshooting entry in the guide.
 const GUIDE_ANCHORS: Record<string, string> = {

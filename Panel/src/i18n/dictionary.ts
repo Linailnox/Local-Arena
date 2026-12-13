@@ -520,6 +520,7 @@ export const DICTS: Record<string, Partial18n> = {
     "errcat.validation": "当前设置或游戏状态无效。", "errcat.directory": "所选 CS2 目录无效或不可访问。",
     "errcat.process": "执行此操作前必须关闭 CS2。", "errcat.payload": "缺少必要的安装负载。首次安装请前往 设置 → 安装，先下载上游组件，再点击“全部安装”。",
     "errcat.installation": "安装事务失败，已尝试回滚。", "errcat.launch": "无法启动 Steam 或 CS2。", "errcat.update": "在线更新在校验、下载、安装或回滚阶段失败。",
+    "errcat.match": "比赛无法开始、结束或读取，请关闭 CS2 后重试。",
     "st.wrongLocation": "文件放错文件夹了 — 请移动到 game\\csgo", "cmd.h.botManagement": "机器人管理", "cmd.hint.botName": "机器人名称", "cmd.hint.number": "数量",
     "cosmetics.sourceTitle": "饰品来源", "cosmetics.sourceRemote": "inventory.cstrike.app 网站", "cosmetics.sourceLocal": "本地预设文件",
     "cosmetics.sourceRemoteHint": "插件为每位玩家从网站拉取库存", "cosmetics.sourceLocalHint": "插件在启动后由 autoexec.cfg 指向 .csbip/cosmetics/inventories.json 读取",
@@ -978,6 +979,7 @@ export const DICTS: Record<string, Partial18n> = {
     "errcat.validation": "目前設定或遊戲狀態無效。", "errcat.directory": "所選 CS2 目錄無效或無法存取。",
     "errcat.process": "執行此操作前必須關閉 CS2。", "errcat.payload": "缺少必要的安裝負載。首次安裝請前往 設定 → 安裝，先下載上游元件，再點擊「全部安裝」。",
     "errcat.installation": "安裝交易失敗，已嘗試回復。", "errcat.launch": "無法啟動 Steam 或 CS2。", "errcat.update": "線上更新在驗證、下載、安裝或回復階段失敗。",
+    "errcat.match": "比賽無法開始、結束或讀取，請關閉 CS2 後重試。",
     "st.wrongLocation": "檔案放錯資料夾了 — 請移動到 game\\csgo", "cmd.h.botManagement": "電腦人管理", "cmd.hint.botName": "電腦人名稱", "cmd.hint.number": "數量",
   },
   japanese: {

@@ -1105,5 +1105,6 @@ export const EN = {
   "errcat.installation": "The installation transaction failed and was rolled back.",
   "errcat.launch": "Steam or CS2 could not be launched.",
   "errcat.update": "The online update failed verification, download, installation, or rollback.",
+  "errcat.match": "The match could not be started, stopped, or read. Close CS2 and try again.",
 } as const;
 export type I18nKey = keyof typeof EN;
