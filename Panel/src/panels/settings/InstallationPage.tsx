@@ -8,7 +8,7 @@ import { api, toAppError, type InstallCheckReport, type InstallationSource, type
 import Segmented from "../../components/Segmented";
 import InventoryPluginCard from "../../components/InventoryPluginCard";
 import LaPluginBundleCard from "../../components/LaPluginBundleCard";
-import UpdateCard, { type UpdateCardStatusKind } from "../../components/UpdateCard";
+import UpdateCard, { formatBytes, type UpdateCardStatusKind } from "../../components/UpdateCard";
 import { OnlineUpdateSection } from "./OnlineUpdatePage";
 import { localizeInstallCheck } from "../../lib/installCheckLocalization";
 import Modal from "../../components/Modal";
@@ -36,13 +36,6 @@ type HeroTone = "blue" | "green" | "yellow" | "red";
 /// offer a cancel button must tell the two apart.
 function isCancellation(error: unknown) {
   return /cancelled/i.test(toAppError(error).detail);
-}
-
-function formatBytes(value: number) {
-  if (!value) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-  return `${(value / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
 }
 
 export default function InstallationPage() {

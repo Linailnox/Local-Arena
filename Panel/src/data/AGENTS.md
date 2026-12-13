@@ -24,7 +24,7 @@ imports are exact-path (`../data/<name>`).
 |------|------|-------------------------------|
 | `stickerCatalog.json` | 4,201,790 B / 10,555 entries | `node scripts/generate-sticker-catalog.mjs` (network; also writes the two `.source`/ids outputs) |
 | `stickerWeaponIds.json` | 345 B / 35 ids | `node scripts/generate-sticker-catalog.mjs` |
-| `cosmeticPlacements.json` | 21,300 B / 35 weapons | `node scripts/generate-player-cosmetic-placements.mjs` (reads `agentCatalog.json`) |
+| `cosmeticPlacements.json` | 21,300 B / 35 weapons | frozen — the generator that produced it was removed with its `plugins/BotRandomizer/` inputs |
 | `stickerCatalog.source.json` | 883 B | provenance record: upstream commit + input/output sha256 |
 
 `stickerCatalog.source.json` records the upstream commit and input/output hashes; there is no automated gate, so regenerate rather than hand-edit.

@@ -444,8 +444,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
       if (!snapshot.process.running) {
         setAimPending(false);
-setNadesPending(false);
-      setTeamLineupPending(false);
+        setNadesPending(false);
         setTeamLineupPending(false);
         setModePending(false);
         setDifficultyPending(false);
@@ -481,9 +480,9 @@ setNadesPending(false);
       setPresets(null);
       setDropKnives(null);
       setAimPending(false);
-setNadesPending(false);
-        setTeamLineupPending(false);
-        setModePending(false);
+      setNadesPending(false);
+      setTeamLineupPending(false);
+      setModePending(false);
       setDifficultyPending(false);
       clearBotItemsPending();
       setDropKnivesPending(false);
