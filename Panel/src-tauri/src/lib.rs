@@ -1088,8 +1088,29 @@ fn la_payload_source(target: &Path) -> Result<PathBuf> {
 ///   deletes the staging tree once the transaction commits, so this resolves a tree that exists
 ///   *now* and reports the install action when none does.
 fn component_payload_root(component: ComponentId, target: &Path) -> Result<PathBuf> {
+    component_payload_root_with(component, target, true)
+}
+
+/// The read-only form used by the two-second runtime snapshot: the upstream staging
+/// tree is trusted rather than re-hashed entry by entry (500+ files, ~178 MB, twice
+/// per poll). Install, repair, plan and restore all keep the strict form.
+fn component_payload_root_read(component: ComponentId, target: &Path) -> Result<PathBuf> {
+    component_payload_root_with(component, target, false)
+}
+
+fn component_payload_root_with(
+    component: ComponentId,
+    target: &Path,
+    verify: bool,
+) -> Result<PathBuf> {
     match component {
-        ComponentId::Upstream => upstream_package::stage_upstream_only(),
+        ComponentId::Upstream => {
+            if verify {
+                upstream_package::stage_upstream_only()
+            } else {
+                upstream_package::stage_upstream_only_unchecked()
+            }
+        }
         ComponentId::LaPlugins => la_payload_source(target),
         ComponentId::InventorySimulator => inventory_plugin::latest_staging_root(),
     }
@@ -1134,10 +1155,14 @@ fn validate_files_at(
     verify_hashes: bool,
 ) -> Result<FilesReport> {
     if let Some(app) = app {
-        if let (Ok(payload), Ok(state)) = (
-            component_payload_root(ComponentId::Upstream, root),
-            local_state_root(app),
-        ) {
+        // `verify_hashes == false` is the polling path: resolve the staging root
+        // without re-hashing it, matching the `inspect_quick` call below.
+        let payload = if verify_hashes {
+            component_payload_root(ComponentId::Upstream, root)
+        } else {
+            component_payload_root_read(ComponentId::Upstream, root)
+        };
+        if let (Ok(payload), Ok(state)) = (payload, local_state_root(app)) {
             let inspection = if verify_hashes {
                 installer::inspect(&payload, &state, root)
             } else {
@@ -1197,6 +1222,14 @@ fn validate_files(app: AppHandle, csgo: String) -> Result<FilesReport> {
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
+    // Called three times per two-second snapshot; a length check settles the
+    // High/Low/Medium comparison without reading either file.
+    let (Ok(left), Ok(right)) = (fs::metadata(a), fs::metadata(b)) else {
+        return false;
+    };
+    if left.len() != right.len() {
+        return false;
+    }
     fs::read(a)
         .ok()
         .zip(fs::read(b).ok())
@@ -3340,7 +3373,7 @@ fn get_runtime_snapshot_impl(app: AppHandle) -> Result<RuntimeSnapshot> {
     let root = csgo_path(&selected)?;
     let process = inspect_cs2_process(Some(&root));
     let running = process.running;
-    let payload = component_payload_root(ComponentId::Upstream, &root).ok();
+    let payload = component_payload_root_read(ComponentId::Upstream, &root).ok();
     let state = local_state_root(&app).ok();
     if let Some(state) = &state {
         let _ = installer::recover_incomplete(state, &root);

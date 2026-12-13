@@ -60,6 +60,9 @@ const DOWNLOAD_BUFFER: usize = 128 * 1024;
 static MERGE_MUTEX: Mutex<()> = Mutex::new(());
 static UPSTREAM_ONLY_MUTEX: Mutex<()> = Mutex::new(());
 static RELEASE_INFO: OnceLock<Mutex<Option<CachedReleaseInfo>>> = OnceLock::new();
+/// (path, length, mtime) → digest, so the polling path does not re-read the cached zip.
+static ZIP_SHA_CACHE: OnceLock<Mutex<Option<((PathBuf, u64, Option<std::time::SystemTime>), String)>>> =
+    OnceLock::new();
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UpstreamRelease {
@@ -1446,11 +1449,26 @@ fn generate_merged_manifest(
 /// the upstream zip are staged, and the generated manifest describes exactly
 /// those files. `active-payload.json` is never written here.
 pub fn stage_upstream_only() -> Result<PathBuf> {
+    stage_upstream_only_inner(true)
+}
+
+/// The read-only variant used by the two-second runtime snapshot.
+///
+/// The staging tree is verified once, when it is built; re-hashing every manifest
+/// entry (500+ files, ~178 MB) on every poll bought nothing and kept the disk busy
+/// for as long as the window was open. Every path that actually writes into the
+/// game directory still goes through [`stage_upstream_only`].
+pub fn stage_upstream_only_unchecked() -> Result<PathBuf> {
+    stage_upstream_only_inner(false)
+}
+
+fn stage_upstream_only_inner(verify: bool) -> Result<PathBuf> {
     let selected = select_cached_upstream()?;
     stage_upstream_only_with_selection(
         selected,
         &online_update::update_root()?,
         &exe_parent_dir()?,
+        verify,
     )
 }
 
@@ -1462,6 +1480,7 @@ pub fn stage_upstream_tag(tag: &str, zip: &Path) -> Result<PathBuf> {
         Some((tag.to_string(), zip.to_path_buf())),
         &online_update::update_root()?,
         &exe_parent_dir()?,
+        true,
     )
 }
 
@@ -1471,15 +1490,16 @@ fn stage_upstream_only_with_selection(
     selected: Option<(String, PathBuf)>,
     updates_root: &Path,
     exe_dir: &Path,
+    verify: bool,
 ) -> Result<PathBuf> {
     let (tag, zip) = selected.ok_or_else(|| AppError::payload(UPSTREAM_UNAVAILABLE))?;
     let _stage_lock = UPSTREAM_ONLY_MUTEX
         .lock()
         .map_err(|_| AppError::payload("Upstream-only staging lock is poisoned"))?;
     validate_tag(&tag)?;
-    let zip_sha256 = update_core::sha256_file(&zip).map_err(AppError::transaction_io)?;
+    let zip_sha256 = cached_zip_sha256(&zip)?;
     let staging_root = updates_root.join(UPSTREAM_ONLY_DIR).join(&tag);
-    if upstream_only_is_current(&staging_root, &tag, &zip_sha256) {
+    if upstream_only_is_current(&staging_root, &tag, &zip_sha256, verify) {
         return Ok(staging_root);
     }
     if let Err(error) =
@@ -1492,7 +1512,33 @@ fn stage_upstream_only_with_selection(
     Ok(staging_root)
 }
 
-fn upstream_only_is_current(staging_root: &Path, tag: &str, zip_sha256: &str) -> bool {
+/// Hashing the cached zip is ~40 ms on a 74 MB release. The digest only changes
+/// when the file does, so remember the last (path, length, mtime) and reuse it —
+/// the polling path would otherwise re-read the whole archive every two seconds.
+fn cached_zip_sha256(zip: &Path) -> Result<String> {
+    let metadata = fs::metadata(zip).map_err(AppError::transaction_io)?;
+    let key = (zip.to_path_buf(), metadata.len(), metadata.modified().ok());
+    let cache = ZIP_SHA_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((cached_key, digest)) = guard.as_ref() {
+            if *cached_key == key {
+                return Ok(digest.clone());
+            }
+        }
+    }
+    let digest = update_core::sha256_file(zip).map_err(AppError::transaction_io)?;
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((key, digest.clone()));
+    }
+    Ok(digest)
+}
+
+fn upstream_only_is_current(
+    staging_root: &Path,
+    tag: &str,
+    zip_sha256: &str,
+    verify: bool,
+) -> bool {
     let Ok(bytes) = fs::read(staging_root.join(UPSTREAM_ONLY_STATE_FILE)) else {
         return false;
     };
@@ -1502,7 +1548,7 @@ fn upstream_only_is_current(staging_root: &Path, tag: &str, zip_sha256: &str) ->
     state.schema_version == 1
         && state.tag == tag
         && state.upstream_zip_sha256.eq_ignore_ascii_case(zip_sha256)
-        && installer::verify_payload(staging_root).is_ok()
+        && (!verify || installer::verify_payload(staging_root).is_ok())
 }
 
 fn build_upstream_only_staging(
@@ -2552,6 +2598,7 @@ mod tests {
             Some((TASK2_TAG.to_string(), fixture.zip.clone())),
             &fixture.updates,
             &fixture.exe_dir,
+            true,
         )
         .unwrap()
     }
@@ -2560,6 +2607,37 @@ mod tests {
         let bytes = fs::read(staging.join(installer::MANIFEST_FILE))
             .expect("the staged manifest must exist on disk");
         serde_json::from_slice(&bytes).expect("the staged manifest must be valid JSON")
+    }
+
+    #[test]
+    fn unchecked_staging_reuses_the_tree_while_strict_staging_rejects_tampering() {
+        let fixture = task2_fixture("verify-toggle", b"botai-v1");
+        let staging = stage_task2(&fixture);
+
+        // Tamper with a staged file behind the state file's back.
+        let botai = staging.join(TASK2_BOT_AI.replace('/', "/"));
+        fs::write(&botai, b"tampered").unwrap();
+
+        // The polling path trusts the tree — that is the whole point of the split.
+        let unchecked = stage_upstream_only_with_selection(
+            Some((TASK2_TAG.to_string(), fixture.zip.clone())),
+            &fixture.updates,
+            &fixture.exe_dir,
+            false,
+        )
+        .unwrap();
+        assert_eq!(unchecked, staging);
+
+        // The strict path still catches it and rebuilds from the cached zip.
+        let strict = stage_upstream_only_with_selection(
+            Some((TASK2_TAG.to_string(), fixture.zip.clone())),
+            &fixture.updates,
+            &fixture.exe_dir,
+            true,
+        )
+        .unwrap();
+        assert_eq!(fs::read(strict.join(&TASK2_BOT_AI)).unwrap(), b"botai-v1");
+        fs::remove_dir_all(fixture.base).unwrap();
     }
 
     /// Files under `addons|cfg|overrides` that survive staging: exactly the set
@@ -2738,7 +2816,7 @@ mod tests {
     fn task2_failure() {
         // Branch 1: the selection seam reports no cached zip.
         let fixture = task2_fixture("failure", b"botai-v1");
-        let seam_error = stage_upstream_only_with_selection(None, &fixture.updates, &fixture.exe_dir)
+        let seam_error = stage_upstream_only_with_selection(None, &fixture.updates, &fixture.exe_dir, true)
             .unwrap_err();
         assert_eq!(seam_error.detail, UPSTREAM_UNAVAILABLE);
         assert_eq!(seam_error.code, "E1301");
@@ -2788,6 +2866,7 @@ mod tests {
             Some((TASK2_TAG.to_string(), zip)),
             &updates,
             &exe_dir,
+            true,
         )
         .unwrap();
         let manifest_path = staging.join(installer::MANIFEST_FILE);
@@ -2823,6 +2902,7 @@ mod tests {
                 Some((TASK2_TAG.to_string(), rich_zip)),
                 &rich_updates,
                 &rich_exe,
+                true,
             )
             .unwrap();
             let rich_manifest = manifest_from_disk(&rich_staging);
@@ -2977,6 +3057,7 @@ mod tests {
             Some((TASK2_TAG.to_string(), no_layout)),
             &updates,
             &exe_dir,
+            true,
         )
         .unwrap_err();
         assert_eq!(error.detail, "Could not locate the upstream game/csgo payload");
@@ -2995,6 +3076,7 @@ mod tests {
             Some((TASK2_TAG.to_string(), only_la)),
             &updates,
             &exe_dir,
+            true,
         )
         .unwrap_err();
         assert_eq!(
@@ -3031,6 +3113,7 @@ mod tests {
             Some((TASK2_TAG.to_string(), zip)),
             &updates,
             &exe_dir,
+            true,
         )
         .unwrap_err();
         assert!(error.detail.contains("Unsafe ZIP entry path") || error.detail.contains("Invalid update ZIP"), "unexpected error: {}", error.detail);
