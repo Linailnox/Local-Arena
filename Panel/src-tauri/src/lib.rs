@@ -453,18 +453,6 @@ struct TeamLoadouts {
     t: TeamLoadout,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct TeamGunConfig {
-    #[serde(default)]
-    schema_version: u8,
-    #[serde(default)]
-    ct: BTreeMap<String, KnifePreset>,
-    #[serde(default)]
-    t: BTreeMap<String, KnifePreset>,
-    #[serde(default)]
-    shared_weapon_links: BTreeMap<String, bool>,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct KnifeCustomizerConfig {
     #[serde(default)]
@@ -610,12 +598,14 @@ struct CosmeticsPresetImportResult {
     backup_path: Option<String>,
 }
 
+/// Pure lookup: a read must not create the directory it only wants to probe. The
+/// old `create_dir_all` made `read_config` fail on a read-only install location,
+/// where the caller only needed to learn the legacy file was absent.
 fn legacy_config_path(app: &AppHandle) -> Result<PathBuf> {
     let dir = app
         .path()
         .app_config_dir()
         .map_err(|e| AppError::io(e.to_string()))?;
-    fs::create_dir_all(&dir)?;
     Ok(dir.join("config.json"))
 }
 
@@ -704,7 +694,7 @@ fn get_cs2_process(csgo: Option<String>) -> Result<Cs2ProcessInfo> {
     Ok(inspect_cs2_process(selected.as_deref()))
 }
 
-fn ensure_target_not_running(root: &Path) -> Result<()> {
+pub(crate) fn ensure_target_not_running(root: &Path) -> Result<()> {
     let process = inspect_cs2_process(Some(root));
     if blocks_target_write(&process) {
         let detail = match (&process.executable, process.path_accessible) {

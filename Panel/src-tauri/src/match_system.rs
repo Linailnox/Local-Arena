@@ -204,12 +204,23 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
 }
 
 pub fn load_catalog(payload_root: &Path, csgo: Option<&Path>) -> Result<MatchCatalog> {
-    let candidates = [
-        csgo.map(|root| root.join(CATALOG_RELATIVE)),
-        Some(payload_root.join(CATALOG_RELATIVE)),
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../addons/counterstrikesharp/plugins/PlusMatchCoordinator/match_catalog.json")),
-    ];
-    let path = candidates.into_iter().flatten().find(|path| path.is_file())
+    // The payload is what `install_checks` verifies and what PMC actually loaded, so
+    // it is the single source of truth. A stale copy left in the game directory must
+    // not shadow it: the two disagreeing is how `prepare` accepted a roster that PMC
+    // then rejected.
+    let mut candidates = vec![payload_root.join(CATALOG_RELATIVE)];
+    if let Some(root) = csgo {
+        candidates.push(root.join(CATALOG_RELATIVE));
+    }
+    // Development convenience: a cargo-built binary has no payload next to it.
+    #[cfg(test)]
+    candidates.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../addons/counterstrikesharp/plugins/PlusMatchCoordinator/match_catalog.json"),
+    );
+    let path = candidates
+        .into_iter()
+        .find(|path| path.is_file())
         .ok_or_else(|| AppError::payload("Match catalog is missing from PlusMatchCoordinator"))?;
     let catalog: MatchCatalog = read_json(&path)?;
     if catalog.schema_version != SCHEMA_VERSION || catalog.maps.len() != 10 || catalog.teams.len() < 20 {
@@ -695,7 +706,12 @@ pub struct CompletedMatchMarker {
 }
 
 pub fn read_completion_marker(csgo: &Path) -> Option<CompletedMatchMarker> {
-    read_json::<CompletedMatchMarker>(&cs2ss_root(csgo).join(COMPLETION_MARKER)).ok()
+    read_json::<CompletedMatchMarker>(&cs2ss_root(csgo).join(COMPLETION_MARKER))
+        .ok()
+        // A marker written by a newer OMT may carry fields this Panel does not
+        // understand; refusing a different schema keeps the results view from
+        // being driven by data it cannot interpret.
+        .filter(|marker| marker.schema_version == SCHEMA_VERSION)
 }
 
 // ---- Session lookup for the stats view ----

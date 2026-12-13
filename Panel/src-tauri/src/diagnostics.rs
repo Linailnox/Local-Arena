@@ -69,7 +69,11 @@ const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ARCHIVE_INPUT_BYTES: usize = 32 * 1024 * 1024;
 const ARCHIVE_RETENTION: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 const MAX_ARCHIVES: usize = 10;
+// Only `query_windows_event_log` reads these, and that function compiles on
+// Windows alone; leaving them unconditional made a Linux `cargo check` warn.
+#[cfg(all(windows, not(test)))]
 const EVENT_LOG_WINDOW_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+#[cfg(all(windows, not(test)))]
 const EVENT_LOG_LIMIT: u32 = 250;
 
 #[derive(Debug, Serialize)]
@@ -493,3 +497,4 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+

@@ -211,11 +211,11 @@ public sealed class TeamLineupInjectorPlugin : BasePlugin
 
         AddTimer(1.0f, () =>
         {
-            BindBotIdentities(addedNames);
+            BindBotIdentities();
         });
     }
 
-    private void BindBotIdentities(List<string> expectedNames)
+    private void BindBotIdentities()
     {
         if (!ResolveBotHiderApi())
         {

@@ -1172,6 +1172,7 @@ pub(crate) fn merge_with_options(input: &MergeInput, exe_dir: &Path) -> Result<M
 
 /// A merge is reusable while the staging manifest, the LA manifest key, and the
 /// upstream zip are all unchanged (§6.3 / assumption 6).
+#[cfg(test)]
 pub fn merged_is_current(la_payload: &Path, staging_root: &Path, upstream_zip: &Path) -> bool {
     if !staging_root.join(installer::MANIFEST_FILE).is_file() {
         return false;
@@ -1744,11 +1745,13 @@ pub fn launch_panel(raw: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn validate_upstream_panel_path(raw: &str) -> Result<PathBuf> {
     let current = std::env::current_exe().map_err(AppError::transaction_io)?;
     validate_upstream_panel_path_in(raw, &current)
 }
 
+#[cfg(any(windows, test))]
 fn validate_upstream_panel_path_in(raw: &str, current_exe: &Path) -> Result<PathBuf> {
     let path = PathBuf::from(raw);
     let name = path
