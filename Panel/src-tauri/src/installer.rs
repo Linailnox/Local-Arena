@@ -1743,6 +1743,10 @@ fn cosmetics_inventory_relative() -> String {
     crate::cosmetics_source::INVENTORY_RELATIVE.to_string()
 }
 
+/// How many `presets/<timestamp>/` snapshots to keep. Restore and pristine each
+/// write one, and without a bound they accumulate for the life of the install.
+const PRESET_BACKUP_LIMIT: usize = 20;
+
 fn preserve_cosmetics(state_root: &Path, target: &Path, timestamp: u64) -> Result<Option<PathBuf>> {
     let source = crate::cosmetics_source::inventory_path(target);
     if !source.is_file() {
@@ -1750,7 +1754,39 @@ fn preserve_cosmetics(state_root: &Path, target: &Path, timestamp: u64) -> Resul
     }
     let destination = state_root.join("presets").join(timestamp.to_string());
     copy_file(&source, &destination.join("inventories.json"))?;
+    prune_preset_backups(state_root);
     Ok(Some(destination))
+}
+
+/// Drops the oldest preset snapshots beyond [`PRESET_BACKUP_LIMIT`].
+///
+/// Only timestamp-named directories are considered: those are the ones
+/// `preserve_cosmetics` creates, so nothing a user put there can be removed. The
+/// newest snapshot is always kept, so the caller's returned path stays valid.
+fn prune_preset_backups(state_root: &Path) {
+    let root = state_root.join("presets");
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    let mut snapshots: Vec<(u64, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .parse::<u64>()
+                .ok()
+                .map(|stamp| (stamp, entry.path()))
+        })
+        .collect();
+    if snapshots.len() <= PRESET_BACKUP_LIMIT {
+        return;
+    }
+    snapshots.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
+    for (_, path) in snapshots.into_iter().skip(PRESET_BACKUP_LIMIT) {
+        let _ = fs::remove_dir_all(path);
+    }
 }
 
 pub fn restore(payload_root: &Path, state_root: &Path, target: &Path) -> Result<RestoreResult> {
@@ -2627,6 +2663,35 @@ mod tests {
         assert_eq!(record.source, InstallationSource::LegacyPlus);
         assert_eq!(record.restore_baseline, RestoreBaseline::PreMigration);
         assert_eq!(fs::read(existing).unwrap(), b"legacy-player-knives");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn preset_snapshots_are_capped_and_foreign_entries_are_never_pruned() {
+        let base = root("preset-retention");
+        let presets = base.join("presets");
+        let foreign = presets.join("my-own-backup");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("keep.txt"), b"user data").unwrap();
+        for stamp in 1..=(PRESET_BACKUP_LIMIT as u64 + 5) {
+            let dir = presets.join(stamp.to_string());
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("inventories.json"), b"{}").unwrap();
+        }
+
+        prune_preset_backups(&base);
+
+        let remaining: Vec<u64> = fs::read_dir(&presets)
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u64>().ok())
+            .collect();
+        assert_eq!(remaining.len(), PRESET_BACKUP_LIMIT);
+        // Newest kept, oldest dropped.
+        assert!(remaining.contains(&(PRESET_BACKUP_LIMIT as u64 + 5)));
+        assert!(!remaining.contains(&1));
+        // A directory the user created is not a snapshot and must survive.
+        assert!(foreign.join("keep.txt").is_file());
         fs::remove_dir_all(base).unwrap();
     }
 
