@@ -776,14 +776,12 @@ export const api = {
   detectDirectories: () => invoke<DirectoryInfo>("detect_directories"),
   selectDirectory: (path: string) =>
     invoke<DirectoryInfo>("select_directory", { path }),
-  cleanupBackups: (csgo: string) => invoke<number>("cleanup_backups", { csgo }),
   validateFiles: (csgo: string) => invoke<FilesReport>("validate_files", { csgo }),
   getDifficulty: (csgo: string) => invoke<DifficultyInfo>("get_difficulty", { csgo }),
   setDifficulty: (csgo: string, level: DifficultyLevel) =>
     invoke<DifficultyInfo>("set_difficulty", { csgo, level }),
   setMode: (csgo: string, mode: GameMode) =>
     invoke<ModeInfo>("set_mode", { csgo, mode }),
-  reconcileLaunchOptions: () => invoke<number>("reconcile_launch_options"),
   launchCs2: () => invoke<LaunchResult>("launch_cs2"),
   getMatchCatalog: (csgo: string | null) => invoke<MatchCatalog>("get_match_catalog", { csgo }),
   prepareAndLaunchMatch: (csgo: string, input: PrepareMatchInput) =>
@@ -801,7 +799,6 @@ export const api = {
     invoke<void>("open_demo_folder", { csgo, demoPath }),
   runInstallChecks: (csgo: string, selectedMap: string | null = null) =>
     invoke<InstallCheckReport>("run_install_checks", { csgo, selectedMap }),
-  reconcileCoreJson: (csgo: string) => invoke<void>("reconcile_core_json", { csgo }),
   setBotItem: (csgo: string, item: BotItemKey, on: boolean) =>
     invoke<BotItemsState>("set_bot_item", { csgo, item, on }),
   setAim: (csgo: string, value: AimValue) =>

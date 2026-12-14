@@ -595,28 +595,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         reportError(e);
       }
-      // Enforce the launch-option rule: disk follows the remembered -insecure.
-      try {
-        await api.reconcileLaunchOptions();
-      } catch (e) {
-        reportError(e);
-      }
-      const info = await refreshDirectory();
-      const csgo = info?.valid ? info.selected : null;
-      if (csgo) {
-        try {
-          await api.cleanupBackups(csgo);
-        } catch {
-          /* best-effort cleanup of legacy .bak files */
-        }
-        try {
-          // Bring CounterStrikeSharp's core.json FollowCS2ServerGuidelines in
-          // line with the current Skins state on every launch.
-          await api.reconcileCoreJson(csgo);
-        } catch {
-          /* best-effort: core.json / core.example.json may be absent */
-        }
-      }
+      await refreshDirectory();
       await refreshAll();
       setReady(true);
     })();

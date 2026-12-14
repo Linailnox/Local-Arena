@@ -1134,11 +1134,6 @@ fn record_panel_error(error: PanelErrorRecord) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-fn cleanup_backups(_csgo: String) -> u32 {
-    0
-}
-
 fn validate_files_at(
     app: Option<&AppHandle>,
     root: &Path,
@@ -1350,11 +1345,6 @@ fn set_mode(app: AppHandle, csgo: String, mode: String) -> Result<ModeInfo> {
     config.insecure = launch_mode.insecure();
     write_config(&app, &config)?;
     get_mode(app, csgo)
-}
-
-#[tauri::command]
-fn reconcile_launch_options() -> u32 {
-    0
 }
 
 fn find_steam_executable() -> Result<PathBuf> {
@@ -2062,11 +2052,6 @@ fn ensure_match_components_pass(report: &InstallCheckReport) -> Result<()> {
         "Match runtime checks failed. {}",
         unavailable.join(" | ")
     )))
-}
-
-#[tauri::command]
-fn reconcile_core_json(_csgo: String) -> Result<()> {
-    Ok(())
 }
 
 #[tauri::command]
@@ -5510,8 +5495,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_config, save_config, should_present_welcome_story, detect_directories, select_directory,
-            cleanup_backups, validate_files, get_difficulty, set_difficulty, get_mode, set_mode,
-            reconcile_launch_options, launch_cs2, reconcile_core_json, get_bot_items, set_bot_item,
+            validate_files, get_difficulty, set_difficulty, get_mode, set_mode,
+            launch_cs2, get_bot_items, set_bot_item,
             get_presets, set_aim, set_nades, set_team_lineup, get_team_lineup, set_timescale_toggle, get_timescale_toggle, set_infinite_ammo, get_infinite_ammo, get_drop_knives, set_drop_knives,
             get_knife_customizer, save_knife_customizer, export_cosmetics_preset,
             import_cosmetics_preset, get_cosmetics_source, set_cosmetics_source,
