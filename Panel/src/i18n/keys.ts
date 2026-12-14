@@ -869,6 +869,7 @@ export const EN = {
   "install.damaged": "{n} managed files are missing or modified",
   "install.version": "Installed version",
   "install.verify": "Verify installation",
+  "install.repaired": "Upstream reparsed from its local payload; matching files were skipped",
   "install.runChecks": "Run all checks",
   "install.groupChecks": "Checks",
   "install.groupChecksDesc": "Inspect the environment and managed files before changing anything",

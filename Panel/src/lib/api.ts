@@ -1,7 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type {
   Cs2ssOverviewResponse,
-  Cs2ssMatchSummary,
   Cs2ssMatchDetailResponse,
   Cs2ssPlayerDetailResponse,
   Cs2ssMatchWithStats,
@@ -782,7 +781,6 @@ export const api = {
   getDifficulty: (csgo: string) => invoke<DifficultyInfo>("get_difficulty", { csgo }),
   setDifficulty: (csgo: string, level: DifficultyLevel) =>
     invoke<DifficultyInfo>("set_difficulty", { csgo, level }),
-  getMode: (csgo: string) => invoke<ModeInfo>("get_mode", { csgo }),
   setMode: (csgo: string, mode: GameMode) =>
     invoke<ModeInfo>("set_mode", { csgo, mode }),
   reconcileLaunchOptions: () => invoke<number>("reconcile_launch_options"),
@@ -804,10 +802,8 @@ export const api = {
   runInstallChecks: (csgo: string, selectedMap: string | null = null) =>
     invoke<InstallCheckReport>("run_install_checks", { csgo, selectedMap }),
   reconcileCoreJson: (csgo: string) => invoke<void>("reconcile_core_json", { csgo }),
-  getBotItems: (csgo: string) => invoke<BotItemsState>("get_bot_items", { csgo }),
   setBotItem: (csgo: string, item: BotItemKey, on: boolean) =>
     invoke<BotItemsState>("set_bot_item", { csgo, item, on }),
-  getPresets: (csgo: string) => invoke<PresetsState>("get_presets", { csgo }),
   setAim: (csgo: string, value: AimValue) =>
     invoke<PresetsState>("set_aim", { csgo, value }),
   setNades: (csgo: string, value: NadesValue) =>
@@ -824,24 +820,12 @@ export const api = {
     invoke<boolean>("set_infinite_ammo", { csgo, enabled }),
   getInfiniteAmmo: () =>
     invoke<boolean>("get_infinite_ammo"),
-  getDropKnives: (csgo: string) =>
-    invoke<DropKnivesState>("get_drop_knives", { csgo }),
   setDropKnives: (csgo: string, bindKey: string, selected: number[]) =>
     invoke<DropKnivesState>("set_drop_knives", { csgo, bindKey, selected }),
-  getKnifeCustomizer: (csgo: string) =>
-    invoke<KnifeCustomizerState>("get_knife_customizer", { csgo }),
-  saveKnifeCustomizer: (csgo: string, config: KnifeCustomizerConfig) =>
-    invoke<KnifeCustomizerState>("save_knife_customizer", { csgo, config }),
-  exportCosmeticsPreset: (csgo: string, destination: string) =>
-    invoke<CosmeticsPresetExportResult>("export_cosmetics_preset", { csgo, destination }),
-  importCosmeticsPreset: (csgo: string, source: string) =>
-    invoke<CosmeticsPresetImportResult>("import_cosmetics_preset", { csgo, source }),
   getCosmeticsSource: (csgo: string) =>
     invoke<CosmeticsSourceState>("get_cosmetics_source", { csgo }),
   setCosmeticsSource: (csgo: string, source: CosmeticsSource) =>
     invoke<CosmeticsSourceState>("set_cosmetics_source", { csgo, source }),
-  setCosmeticsSteamId: (steamId: string) =>
-    invoke<string>("set_cosmetics_steam_id", { steamId }),
   getCosmeticsInventory: (csgo: string) =>
     invoke<CosmeticsInventoryState>("get_cosmetics_inventory", { csgo }),
   saveCosmeticsInventory: (csgo: string, steamId: string, inventory: PlayerInventory, panel: PanelCosmeticsSettings) =>
@@ -854,8 +838,6 @@ export const api = {
     invoke<InventoryPluginSnapshot>("inventory_plugin_status", { csgo }),
   inventoryPluginCheck: () =>
     invoke<InventoryPluginRelease>("inventory_plugin_check"),
-  inventoryPluginInstall: (csgo: string, tag: string | null) =>
-    invoke<InventoryPluginSnapshot>("inventory_plugin_install", { csgo, tag }),
   inspectInstallation: (csgo: string) =>
     invoke<InstallationInspection>("inspect_installation", { csgo }),
   getInstallPlan: (csgo: string) => invoke<InstallPlan>("get_install_plan", { csgo }),
@@ -874,31 +856,22 @@ export const api = {
   exportDiagnostics: (csgo: string | null) =>
     invoke<DiagnosticReport>("export_diagnostics", { csgo }),
   getUpdateSnapshot: () => invoke<OnlineUpdateSnapshot>("get_update_snapshot"),
-  checkOnlineUpdates: (force: boolean) =>
-    invoke<OnlineUpdateSnapshot>("check_online_updates", { force }),
   checkPanelUpdate: (force: boolean) =>
     invoke<OnlineUpdateSnapshot>("check_panel_update", { force }),
   checkLaPluginUpdate: (force: boolean) =>
     invoke<OnlineUpdateSnapshot>("check_la_plugin_update", { force }),
   installPanelUpdate: () => invoke<UpdateResult>("install_panel_update"),
-  installLaPluginBundle: (csgo: string) =>
-    invoke<UpdateResult>("install_la_plugin_bundle", { csgo }),
   installAllUpdates: (csgo: string | null) =>
     invoke<UpdateBatchResult>("install_all_updates", { csgo }),
   cancelUpdate: () => invoke<void>("cancel_update"),
   // Upstream package management (plan §6.7 / §7.3)
   upstreamReleaseInfo: (force = false) => invoke<UpstreamReleaseInfo>("upstream_release_info", { force }),
   upstreamAria2Available: () => invoke<boolean>("upstream_aria2_available"),
-  upstreamDownload: (tag: string) => invoke<void>("upstream_download", { tag }),
   upstreamCancel: () => invoke<void>("upstream_cancel"),
-  upstreamCacheInfo: () => invoke<UpstreamCacheInfo>("upstream_cache_info"),
-  upstreamCacheClear: (tag?: string) => invoke<number>("upstream_cache_clear", { tag }),
-  upstreamImportLocal: (source: string) => invoke<UpstreamRelease>("upstream_import_local", { source }),
   upstreamInstalledState: () => invoke<UpstreamInstalledState | null>("upstream_installed_state"),
   launchUpstreamPanel: (path: string) => invoke<void>("launch_upstream_panel", { path }),
   // CS2SS telemetry
   getCs2ssOverview: (csgo: string) => invoke<Cs2ssOverviewResponse>("get_cs2ss_overview", { csgo }),
-  listCs2ssMatches: (csgo: string) => invoke<Cs2ssMatchSummary[]>("list_cs2ss_matches", { csgo }),
   getCs2ssMatchDetail: (csgo: string, matchId: number) => invoke<Cs2ssMatchDetailResponse>("get_cs2ss_match_detail", { csgo, matchId }),
   getCs2ssPlayerDetail: (csgo: string, steamId: string) => invoke<Cs2ssPlayerDetailResponse>("get_cs2ss_player_detail", { csgo, steamId }),
   listCs2ssMatchesWithStats: (csgo: string) => invoke<Cs2ssMatchWithStats[]>("list_cs2ss_matches_with_stats", { csgo }),
@@ -907,6 +880,4 @@ export const api = {
   getCs2ssDmOverview: (csgo: string, steamId: string) => invoke<Cs2ssDmOverview>("get_cs2ss_dm_overview", { csgo, steamId }),
   deleteCs2ssMatches: (csgo: string, matchIds: number[]) =>
     invoke<number>("delete_cs2ss_matches", { csgo, matchIds }),
-  pruneCs2ssBotPlayers: (csgo: string, matchId: number) =>
-    invoke<[number, number]>("prune_cs2ss_bot_players", { csgo, matchId }),
 };

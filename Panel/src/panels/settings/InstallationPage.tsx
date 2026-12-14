@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArchiveRestore, CheckCircle2, CircleAlert, CircleX, ClipboardCheck, Copy, Download, FileCheck2, FolderOpen, PackageCheck, PlayCircle, RefreshCw, Stethoscope, Trash2 } from "lucide-react";
+import { ArchiveRestore, CheckCircle2, CircleAlert, CircleX, ClipboardCheck, Copy, Download, FileCheck2, FolderOpen, PackageCheck, PlayCircle, RefreshCw, Stethoscope, Trash2, Wrench } from "lucide-react";
 import { useStore } from "../../state/store";
 import { useT, type I18nKey } from "../../i18n";
 import { useToast } from "../../components/Toast";
@@ -183,6 +183,23 @@ export default function InstallationPage() {
     await run("launch", async () => {
       try { await api.launchUpstreamPanel(exe); }
       catch (error) { reportError(error); }
+    });
+  };
+
+  // Reinstalls the upstream component from its already-downloaded payload. This is
+  // the only repair path: `repair_component` never downloads, it re-copies from the
+  // local source and skips files whose bytes already match.
+  const repairUpstream = async () => {
+    if (!csgoPath || !!working) return;
+    await run("repair", async () => {
+      try {
+        await api.repairComponent(csgoPath, "upstream");
+        await refreshUpstream();
+        await refreshAll();
+        toast.show(t("install.repaired"), "green");
+      } catch (error) {
+        reportError(error);
+      }
     });
   };
 
@@ -469,6 +486,9 @@ export default function InstallationPage() {
             </button>
             <button disabled={!csgoPath || !!working} onClick={() => run("verify", verifyInstallation)}>
               <RefreshCw size={17} />{working === "verify" ? t("install.working") : t("install.verify")}
+            </button>
+            <button disabled={!csgoPath || !!working} onClick={() => void repairUpstream()}>
+              <Wrench size={17} />{working === "repair" ? t("install.working") : t("install.repair")}
             </button>
           </div>
         </section>
