@@ -509,6 +509,10 @@ pub fn get_cs2ss_overview(csgo: String) -> Result<Cs2ssOverviewResponse> {
          FROM match_players mp
          JOIN matches m ON mp.match_id = m.match_id
          WHERE m.status = 'completed' AND m.mode_family = 'competitive'
+           -- Bots are recorded with a real SteamID and is_bot = 1; without this
+           -- the roster aggregation counts them as players. `list_cs2ss_matches_with_stats`
+           -- already filters the same way.
+           AND mp.is_bot = 0
          GROUP BY mp.steam_id, mp.name
          ORDER BY matches DESC"
     ).map_err(|e| AppError::invalid(format!("Query error: {e}")))?;
@@ -1447,6 +1451,32 @@ mod tests {
              VALUES (?1, ?2, ?3, ?4, ?5, 0, 1, 100, 1, 0, 0, 100, 0, 1, 0, 100, 0, 0)",
             rusqlite::params![round_id, match_id, steam_id, name, team],
         ).unwrap();
+    }
+
+    #[test]
+    fn overview_lists_humans_only() {
+        // Bots get a real SteamID and `is_bot = 1`, so a missing filter would put
+        // nine of them in the roster aggregation for a single 5v5.
+        let root = test_root();
+        setup_test_db(&root);
+        let csgo = root.to_str().unwrap().to_string();
+
+        let conn = open_db_write(&csgo).unwrap();
+        let match_id = insert_completed_match(&conn);
+        insert_player(&conn, match_id, "76561198000000001", "Human");
+        conn.execute(
+            "INSERT INTO match_players (match_id, steam_id, name, team, is_bot, alive, health, total_kills, total_deaths, total_assists, total_damage, total_headshot_kills, score, money)
+             VALUES (?1, '76561198000000002', 'Bot1', 'T', 1, 1, 100, 20, 15, 5, 1800, 8, 45, 16000)",
+            rusqlite::params![match_id],
+        ).unwrap();
+        drop(conn);
+
+        let overview = get_cs2ss_overview(csgo).unwrap();
+        let names: Vec<&str> = overview.players.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Human"], "bots must not appear as players");
+        assert_eq!(overview.match_count, 1);
+
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
