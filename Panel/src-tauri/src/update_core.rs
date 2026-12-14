@@ -306,6 +306,39 @@ mod tests {
     }
 
     #[test]
+    fn trusted_hosts_are_matched_exactly_not_by_suffix() {
+        // Every download and redirect is checked through this function, so the
+        // near-misses below are the whole security boundary.
+        for accepted in [
+            "https://github.com/a/b/releases/download/v1/x.zip",
+            "https://api.github.com/repos/a/b/releases",
+            "https://objects.githubusercontent.com/x",
+            "https://raw.githubusercontent.com/a/b/c",
+            "https://GitHub.com/a",
+        ] {
+            assert!(validate_https_github_url(accepted).is_ok(), "{accepted} must pass");
+        }
+        for rejected in [
+            // Lookalike hosts, not suffixes of a trusted one.
+            "https://github.com.evil.com/a",
+            "https://evilgithub.com/a",
+            "https://githubusercontent.com.evil.net/a",
+            // Userinfo smuggled into the authority.
+            "https://github.com@evil.com/a",
+            // A port makes the authority something other than the bare host.
+            "https://github.com:8443/a",
+            // Scheme variants and relative/absolute paths.
+            "http://github.com/a",
+            "HTTPS://github.com/a",
+            "git://github.com/a",
+            "https://",
+            "",
+        ] {
+            assert!(validate_https_github_url(rejected).is_err(), "{rejected} must be rejected");
+        }
+    }
+
+    #[test]
     fn safe_zip_rejects_parent_and_windows_paths() {
         let directory = root();
         assert!(

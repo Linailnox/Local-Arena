@@ -95,7 +95,12 @@ struct PanelCheckCache {
 struct PluginCheckCache {
     schema_version: u8,
     checked_at: u64,
-    asset: release_source::ResolvedAsset,
+    /// `None` is a completed check that found nothing to install: a Panel-only
+    /// release legitimately carries no `LocalArena-plugin-*.zip`. Without storing
+    /// that outcome the cache kept its old `checked_at`, stayed "not fresh"
+    /// forever, and every startup re-requested GitHub.
+    #[serde(default)]
+    asset: Option<release_source::ResolvedAsset>,
 }
 
 fn runtime() -> &'static Mutex<RuntimeState> {
@@ -176,11 +181,14 @@ fn read_plugin_cache() -> Result<Option<PluginCheckCache>> {
     Ok(Some(cache))
 }
 
-fn write_plugin_cache(asset: &release_source::ResolvedAsset, checked_at: u64) -> Result<()> {
+fn write_plugin_cache(
+    asset: Option<&release_source::ResolvedAsset>,
+    checked_at: u64,
+) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(&PluginCheckCache {
         schema_version: 1,
         checked_at,
-        asset: asset.clone(),
+        asset: asset.cloned(),
     })
     .map_err(|error| AppError::update(error.to_string()))?;
     atomic_fs::write_replace(&plugin_cache_path()?, &bytes).map_err(AppError::transaction_io)
@@ -203,14 +211,13 @@ fn plugin_asset(force: bool) -> Result<Option<release_source::ResolvedAsset>> {
     if !force {
         if let Some(cache) = read_plugin_cache()? {
             if is_fresh(cache.checked_at) {
-                return Ok(Some(cache.asset));
+                return Ok(cache.asset);
             }
         }
     }
     let asset = resolve_plugin_release()?;
-    if let Some(asset) = asset.as_ref() {
-        write_plugin_cache(asset, unix_time())?;
-    }
+    // Record the "nothing to install" outcome too, so `is_fresh` advances.
+    write_plugin_cache(asset.as_ref(), unix_time())?;
     Ok(asset)
 }
 
@@ -298,10 +305,12 @@ pub fn snapshot(plugin_version: Option<&str>) -> Result<OnlineUpdateSnapshot> {
         .and_then(|cache| cache.latest_version.as_deref());
     let plugin_latest = plugin_cache
         .as_ref()
-        .map(|cache| version_from_tag(&cache.asset.tag));
+        .and_then(|cache| cache.asset.as_ref())
+        .map(|asset| version_from_tag(&asset.tag));
     let plugin_size = plugin_cache
         .as_ref()
-        .map(|cache| cache.asset.size)
+        .and_then(|cache| cache.asset.as_ref())
+        .map(|asset| asset.size)
         .unwrap_or(0);
 
     let panel_progress = state
@@ -382,9 +391,7 @@ pub async fn check_plugin(force: bool) -> Result<()> {
         let asset = tauri::async_runtime::spawn_blocking(resolve_plugin_release)
             .await
             .map_err(|error| AppError::update(format!("Plugin release task failed: {error}")))??;
-        if let Some(asset) = asset {
-            write_plugin_cache(&asset, unix_time())?;
-        }
+        write_plugin_cache(asset.as_ref(), unix_time())?;
     }
     Ok(())
 }
@@ -709,6 +716,28 @@ mod tests {
         assert!(OperationGuard::acquire().is_err());
         drop(first);
         assert!(OperationGuard::acquire().is_ok());
+    }
+
+    #[test]
+    fn a_check_that_finds_no_plugin_asset_still_refreshes_the_cache() {
+        // A Panel-only release carries no plugin archive. Storing only the `Some`
+        // case left `checked_at` stale, so `is_fresh` never became true and every
+        // startup re-requested GitHub for a release with nothing to install.
+        let _guard = app_storage::TEST_STATE_ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let base = test_root("localarena-plugin-cache-none");
+        let updates = base.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        unsafe { std::env::set_var("CS2BI_STATE_ROOT", &base); }
+
+        let now = unix_time();
+        write_plugin_cache(None, now).unwrap();
+        let cache = read_plugin_cache().unwrap().expect("the outcome must be persisted");
+        assert_eq!(cache.checked_at, now);
+        assert!(cache.asset.is_none());
+        assert!(is_fresh(cache.checked_at), "a no-asset check must still count as fresh");
+
+        unsafe { std::env::remove_var("CS2BI_STATE_ROOT"); }
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
